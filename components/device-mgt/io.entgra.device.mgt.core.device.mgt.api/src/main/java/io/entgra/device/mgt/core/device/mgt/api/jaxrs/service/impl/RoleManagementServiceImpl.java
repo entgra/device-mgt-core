@@ -809,12 +809,13 @@ public class RoleManagementServiceImpl implements RoleManagementService {
     /**
      * Update the role's permissions. This will function in the fire and forget pattern and run on a new thread.
      *
-     * @param roleName  Role Name
+     * @param roleName  Role Name (may be user-store qualified, e.g. {@code PRIMARY/TestRole})
      * @param roleInfo  {@link RoleInfo}
      * @param userRealm {@link UserRealm}
      */
     private void updatePermissions(String roleName, RoleInfo roleInfo, UserRealm userRealm) {
         String tenantDomain = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain(true);
+        final String scopeRoleName = getScopeBindingRoleName(roleName);
         Thread thread = new Thread(() -> {
             try {
                 PrivilegedCarbonContext.startTenantFlow();
@@ -832,14 +833,14 @@ public class RoleManagementServiceImpl implements RoleManagementService {
                     }
                 }
                 DeviceMgtAPIUtils.getApiPublisher().updateScopeRoleMapping(
-                        roleName,
+                        scopeRoleName,
                         RoleManagementServiceImpl.this.getPlatformUIPermissions(roleName, userRealm, roleInfo.getPermissions()),
                         RoleManagementServiceImpl.this.getPlatformUIPermissions(roleName, userRealm, roleInfo.getRemovedPermissions())
                 );
             } catch (APIManagerPublisherException | UserAdminException | UserStoreException e) {
                 log.error("Error occurred while updating role permissions.", e);
                 try {
-                    DeviceMgtAPIUtils.getApiPublisher().notifyRolePermissionUpdate(roleName, false);
+                    DeviceMgtAPIUtils.getApiPublisher().notifyRolePermissionUpdate(scopeRoleName, false);
                 } catch (Exception notifyError) {
                     log.error("Failed to publish role permission failure notification.", notifyError);
                 }
@@ -848,6 +849,22 @@ public class RoleManagementServiceImpl implements RoleManagementService {
             }
         });
         thread.start();
+    }
+
+    /**
+     * Role name to store in APIM/IS scope bindings.
+     * {@code PRIMARY/Role} → {@code Role}; secondary domains and hybrid roles are unchanged
+     * ({@code LDAP/Role}, {@code Internal/everyone}).
+     */
+    private static String getScopeBindingRoleName(String roleName) {
+        if (roleName == null || roleName.isEmpty()) {
+            return roleName;
+        }
+        String primaryPrefix = PRIMARY_USER_STORE + "/";
+        if (roleName.regionMatches(true, 0, primaryPrefix, 0, primaryPrefix.length())) {
+            return roleName.substring(primaryPrefix.length());
+        }
+        return roleName;
     }
 
     /**
