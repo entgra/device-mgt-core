@@ -22,6 +22,9 @@ import com.google.gson.Gson;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.exception.APIManagerPublisherException;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleInfo;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RolePermissionTree;
+import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.PermissionScopeMetadata;
+import java.util.Map;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.RoleManagementService;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.FilteringUtil;
@@ -285,7 +288,18 @@ public class RoleManagementServiceImpl implements RoleManagementService {
                     log.debug("No permissions found for the role '" + roleName + "'");
                 }
             }
-            return Response.status(Response.Status.OK).entity(rolePermissions).build();
+            if (rolePermissions == null) {
+                return Response.ok().entity(rolePermissions).build();
+            }
+            Map<String, PermissionScopeMetadata> metadata = Collections.emptyMap();
+            try {
+                if (DeviceMgtAPIUtils.getApiPublisher() != null) {
+                    metadata = DeviceMgtAPIUtils.getApiPublisher().getPermissionScopeMetadata();
+                }
+            } catch (APIManagerPublisherException e) {
+                log.warn("Scope presentation metadata unavailable; returning permission tree without metadata", e);
+            }
+            return Response.ok(new RolePermissionTree(rolePermissions, metadata)).build();
         } catch (UserAdminException e) {
             String msg = "Error occurred while retrieving the permissions of role '" + roleName + "'";
             log.error(msg, e);
