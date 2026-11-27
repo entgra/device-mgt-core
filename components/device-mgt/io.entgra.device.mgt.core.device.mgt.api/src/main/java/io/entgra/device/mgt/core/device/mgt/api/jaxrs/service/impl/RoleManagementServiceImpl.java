@@ -29,6 +29,7 @@ import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.RequestV
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.Constants;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.DeviceMgtAPIUtils;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.SetReferenceTransformer;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.PermissionTreeOrdering;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.group.mgt.GroupManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.Metadata;
@@ -372,6 +373,7 @@ public class RoleManagementServiceImpl implements RoleManagementService {
         }
         UIPermissionNode[] deviceMgtPermissions = new UIPermissionNode[deviceMgtPermissionsList.size()];
         rolePermissions.setNodeList(deviceMgtPermissionsList.toArray(deviceMgtPermissions));
+        PermissionTreeOrdering.sort(rolePermissions);
         return rolePermissions;
     }
 

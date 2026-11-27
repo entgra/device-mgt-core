@@ -24,6 +24,7 @@
 
     <test name="API Unit Tests" preserve-order="true">
         <classes>
+            <class name="io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.PermissionTreeOrderingTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.DeviceManagementServiceImplTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.DeviceTypeManagementServiceTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.DeviceTypeManagementAdminServiceTest"/>
