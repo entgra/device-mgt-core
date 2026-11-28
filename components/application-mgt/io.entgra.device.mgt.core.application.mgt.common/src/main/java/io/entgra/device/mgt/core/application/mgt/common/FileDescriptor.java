@@ -22,6 +22,17 @@ package io.entgra.device.mgt.core.application.mgt.common;
 import java.io.InputStream;
 
 public class FileDescriptor {
+    // Validated by the Publisher caller; retained for subsequent chunk authorization.
+    private String applicationType;
+
+    public String getApplicationType() {
+        return applicationType;
+    }
+
+    public void setApplicationType(String applicationType) {
+        this.applicationType = applicationType;
+    }
+
     private String fileName;
     private String extension;
     private String fullQualifiedName;
