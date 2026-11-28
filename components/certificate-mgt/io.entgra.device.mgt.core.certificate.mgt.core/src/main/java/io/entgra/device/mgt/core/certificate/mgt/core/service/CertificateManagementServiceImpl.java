@@ -27,6 +27,7 @@ import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateDAO;
 import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateManagementDAOException;
 import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateManagementDAOFactory;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
+import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationResult;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.SCEPResponse;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.KeystoreException;
@@ -43,11 +44,15 @@ import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 
 
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 public class CertificateManagementServiceImpl implements CertificateManagementService {
 
@@ -270,6 +275,54 @@ public class CertificateManagementServiceImpl implements CertificateManagementSe
     @Override
     public X509Certificate generateAlteredCertificateFromCSR(String csr) throws KeystoreException{
         return certificateGenerator.generateAlteredCertificateFromCSR(csr);
+    }
+
+    @Override
+    public CertificateValidationResult validateCertificate(X509Certificate certificate)
+            throws CertificateManagementException {
+        if (certificate == null || certificate.getSerialNumber() == null) {
+            throw new IllegalArgumentException("Certificate with a serial number is required for validation");
+        }
+        BigInteger serial = certificate.getSerialNumber();
+        List<String> serials = new ArrayList<>();
+        serials.add(serial.toString());
+        String hexSerial = serial.toString(16);
+        if (!hexSerial.equals(serial.toString())) {
+            serials.add(hexSerial);
+        }
+
+        List<CertificateResponse> matches;
+        try {
+            CertificateManagementDAOFactory.openConnection();
+            CertificateDAO certificateDAO = CertificateManagementDAOFactory.getCertificateDAO();
+            matches = certificateDAO.findBySerialAcrossTenants(serials);
+        } catch (SQLException e) {
+            String msg = "Error occurred while opening a connection to the underlying data source";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        } catch (CertificateManagementDAOException e) {
+            String msg = "Error occurred while looking up certificates by serial number across tenants";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        } finally {
+            CertificateManagementDAOFactory.closeConnection();
+        }
+
+        if (matches == null || matches.isEmpty()) {
+            return CertificateValidationResult.invalid(CertificateValidationResult.Reason.NOT_REGISTERED);
+        }
+        CertificateResponse owner = matches.get(0);
+        for (CertificateResponse match : matches) {
+            if (match.getTenantId() != owner.getTenantId()
+                    || !Objects.equals(match.getUsername(), owner.getUsername())) {
+                return CertificateValidationResult.invalid(CertificateValidationResult.Reason.AMBIGUOUS);
+            }
+        }
+        Date notAfter = certificate.getNotAfter();
+        if (notAfter == null || new Date().after(notAfter)) {
+            return CertificateValidationResult.invalid(CertificateValidationResult.Reason.EXPIRED);
+        }
+        return CertificateValidationResult.valid(owner.getTenantId(), owner.getUsername());
     }
 
 }

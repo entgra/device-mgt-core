@@ -32,12 +32,15 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.CertificateManagementAdminService;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateList;
+import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateValidationRequest;
+import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateValidationResponse;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.EnrollmentCertificate;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.ErrorResponse;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.ValidationResponse;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.util.CertificateMgtAPIUtils;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.util.RequestValidationUtil;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
+import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationResult;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.KeystoreException;
 import io.entgra.device.mgt.core.certificate.mgt.core.scep.SCEPException;
@@ -308,5 +311,41 @@ public class CertificateManagementAdminServiceImpl implements CertificateManagem
                     new ErrorResponse.ErrorResponseBuilder().setCode(500l).setMessage(msg).build()).build();
         }
         return Response.status(Response.Status.OK).entity("invalid").build();
+    }
+
+    @POST
+    @Path("/validate")
+    public Response validateCertificate(CertificateValidationRequest request) {
+        RequestValidationUtil.validateCertificatePem(request == null ? null : request.getPem());
+        CertificateManagementService certMgtService = CertificateMgtAPIUtils.getCertificateManagementService();
+        X509Certificate certificate;
+        try {
+            certificate = certMgtService.pemToX509Certificate(request.getPem());
+        } catch (KeystoreException | RuntimeException e) {
+            log.error("Error occurred while converting the presented PEM to an X509Certificate.", e);
+            certificate = null;
+        }
+        if (certificate == null) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(
+                    new ErrorResponse.ErrorResponseBuilder().setCode(400l).setMessage("Invalid certificate.")
+                            .build()).build();
+        }
+        try {
+            CertificateValidationResult result = certMgtService.validateCertificate(certificate);
+            CertificateValidationResponse response = new CertificateValidationResponse();
+            response.setValid(result.isValid());
+            if (result.isValid()) {
+                response.setTenantId(result.getTenantId());
+                response.setUsername(result.getUsername());
+            } else {
+                response.setReason(result.getReason().name());
+            }
+            return Response.status(Response.Status.OK).entity(response).build();
+        } catch (CertificateManagementException e) {
+            String msg = "Error occurred while validating the certificate.";
+            log.error(msg, e);
+            return Response.serverError().entity(
+                    new ErrorResponse.ErrorResponseBuilder().setCode(500l).setMessage(msg).build()).build();
+        }
     }
 }
