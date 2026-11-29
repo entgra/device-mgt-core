@@ -243,6 +243,8 @@
         <Scope>am:pub:web-app:update</Scope>
         <Scope>am:pub:pub-app:update</Scope>
         <Scope>am:pub:custom-app:update</Scope>
+        <Scope>am:pub:ae-app:add</Scope>
+        <Scope>am:pub:ae-app:update</Scope>
         <Scope>am:store:app:view</Scope>
         <Scope>am:store:app:modify</Scope>
         <Scope>am:store:app:sub:install</Scope>
