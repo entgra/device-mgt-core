@@ -54,7 +54,7 @@ import java.security.cert.X509Certificate;
 
 /**
  * Unit tests for the certificate validation operation of {@link CertificateManagementAdminServiceImpl}
- * (ticket 21215, CV-AC-001 to CV-AC-008 and CV-AC-010). The core certificate management service is mocked.
+ * (ticket 21215, CV-AC-001 to CV-AC-012). The core certificate management service is mocked.
  */
 @PowerMockIgnore({"javax.ws.rs.*", "org.apache.log4j.*", "org.mockito.*", "javax.management.*"})
 @SuppressStaticInitializationFor({"io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.util.CertificateMgtAPIUtils"})
@@ -99,24 +99,27 @@ public class CertificateValidationAdminServiceImplTest {
         Mockito.doReturn(result).when(certificateManagementService).validateCertificate(certificate);
     }
 
-    @Test(description = "CV-AC-001: a registered, current certificate returns 200 with tenant id and username")
+    @Test(description = "CV-AC-001: a registered, current certificate returns 200 with tenant id, tenant domain "
+            + "and username")
     public void testValidCertificate() throws Exception {
-        givenResult(CertificateValidationResult.valid(-1234, "admin"));
+        givenResult(CertificateValidationResult.valid(-1234, "carbon.super", "admin"));
         Response response = adminService.validateCertificate(request(PEM));
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
-        Assert.assertEquals(toJson(response.getEntity()), "{\"valid\":true,\"tenantId\":-1234,\"username\":\"admin\"}");
+        Assert.assertEquals(toJson(response.getEntity()),
+                "{\"valid\":true,\"tenantId\":-1234,\"tenantDomain\":\"carbon.super\",\"username\":\"admin\"}");
     }
 
-    @Test(description = "CV-AC-003: a certificate owned by another tenant returns that tenant's id")
+    @Test(description = "CV-AC-003: a certificate owned by another tenant returns that tenant's id and domain")
     public void testOtherTenantCertificate() throws Exception {
-        givenResult(CertificateValidationResult.valid(5, "tenant5user"));
+        givenResult(CertificateValidationResult.valid(5, "tenant5.com", "tenant5user"));
         Response response = adminService.validateCertificate(request(PEM));
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
-        Assert.assertEquals(toJson(response.getEntity()), "{\"valid\":true,\"tenantId\":5,\"username\":\"tenant5user\"}");
+        Assert.assertEquals(toJson(response.getEntity()),
+                "{\"valid\":true,\"tenantId\":5,\"tenantDomain\":\"tenant5.com\",\"username\":\"tenant5user\"}");
     }
 
-    @Test(description = "CV-AC-004, CV-AC-005, CV-AC-006, CV-AC-007: invalid results return 200 with the reason "
-            + "only, without tenant id or username")
+    @Test(description = "CV-AC-004, CV-AC-005, CV-AC-006, CV-AC-007, CV-AC-012: invalid results return 200 with the "
+            + "reason only, without tenant id, tenant domain or username")
     public void testInvalidResults() throws Exception {
         for (CertificateValidationResult.Reason reason : CertificateValidationResult.Reason.values()) {
             givenResult(CertificateValidationResult.invalid(reason));
@@ -170,6 +173,19 @@ public class CertificateValidationAdminServiceImplTest {
         Assert.assertEquals(response.getStatus(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
         Assert.assertEquals(((ErrorResponse) response.getEntity()).getMessage(),
                 "Error occurred while validating the certificate.");
+    }
+
+    @Test(description = "CV-AC-011: an unresolvable tenant domain (service exception) returns 500 and no valid body")
+    public void testTenantDomainNotResolvable() throws Exception {
+        Mockito.doReturn(certificate).when(certificateManagementService).pemToX509Certificate(PEM);
+        Mockito.doThrow(new CertificateManagementException("No tenant domain is registered for tenant 5"))
+                .when(certificateManagementService).validateCertificate(certificate);
+        Response response = adminService.validateCertificate(request(PEM));
+        Assert.assertEquals(response.getStatus(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
+        Assert.assertTrue(response.getEntity() instanceof ErrorResponse);
+        Assert.assertEquals(((ErrorResponse) response.getEntity()).getMessage(),
+                "Error occurred while validating the certificate.");
+        Assert.assertFalse(toJson(response.getEntity()).contains("\"valid\""));
     }
 
     @Test(description = "CV-FR-001: POST /validate is declared and does not clash with GET /{serialNumber}")

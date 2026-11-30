@@ -22,8 +22,9 @@ import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 
 /**
- * Result of a certificate validation request. The tenant id and username are present only when the certificate is
- * valid, and the reason is present only when it is not. Null fields are left out of the JSON body.
+ * Result of a certificate validation request. The tenant id, tenant domain and username are present only when the
+ * certificate is valid, and the reason is present only when it is not. Null fields are left out of the JSON body,
+ * for example {"valid":true,"tenantId":-1234,"tenantDomain":"carbon.super","username":"admin"}.
  */
 @ApiModel(value = "CertificateValidationResponse", description = "Result of validating a certificate")
 public class CertificateValidationResponse {
@@ -38,6 +39,10 @@ public class CertificateValidationResponse {
     @ApiModelProperty(name = "tenantId", value = "Tenant id of the certificate owner. Present only when the "
             + "certificate is valid")
     private Integer tenantId;
+
+    @ApiModelProperty(name = "tenantDomain", value = "Tenant domain of the certificate owner, for example "
+            + "carbon.super. Present only when the certificate is valid", example = "carbon.super")
+    private String tenantDomain;
 
     @ApiModelProperty(name = "username", value = "Username of the certificate owner. Present only when the "
             + "certificate is valid")
@@ -65,6 +70,14 @@ public class CertificateValidationResponse {
 
     public void setTenantId(Integer tenantId) {
         this.tenantId = tenantId;
+    }
+
+    public String getTenantDomain() {
+        return tenantDomain;
+    }
+
+    public void setTenantDomain(String tenantDomain) {
+        this.tenantDomain = tenantDomain;
     }
 
     public String getUsername() {

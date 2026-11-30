@@ -446,7 +446,7 @@ public interface CertificateManagementAdminService {
      * Validate a certificate against the certificates stored in all tenants.
      *
      * @param request carries the certificate to be validated.
-     * @return validity of the certificate, with the owning tenant id and username when valid.
+     * @return validity of the certificate, with the owning tenant id, tenant domain and username when valid.
      */
     @POST
     @Path("/validate")
@@ -456,7 +456,9 @@ public interface CertificateManagementAdminService {
             httpMethod = "POST",
             value = "Validate a certificate",
             notes = "Check whether a certificate is registered in any tenant and has not expired. When it is valid, "
-                    + "the tenant id and username of the certificate owner are returned.\n",
+                    + "the tenant id, tenant domain and username of the certificate owner are returned, for example "
+                    + "{\"valid\": true, \"tenantId\": -1234, \"tenantDomain\": \"carbon.super\", "
+                    + "\"username\": \"admin\"}.\n",
             tags = "Certificate Management",
             extensions = {
                     @Extension(properties = {
@@ -469,7 +471,7 @@ public interface CertificateManagementAdminService {
                     @ApiResponse(
                             code = 200,
                             message = "OK. \n Returns whether the certificate is valid. A valid result carries the "
-                                    + "tenant id and username of the certificate owner; an invalid result carries "
+                                    + "tenant id, tenant domain and username of the certificate owner; an invalid result carries "
                                     + "the reason (NOT_REGISTERED, AMBIGUOUS or EXPIRED).",
                             response = CertificateValidationResponse.class),
                     @ApiResponse(
@@ -479,7 +481,8 @@ public interface CertificateManagementAdminService {
                     @ApiResponse(
                             code = 500,
                             message = "Internal Server Error. \n "
-                                    + "Server error occurred while validating the certificate.",
+                                    + "Server error occurred while validating the certificate, or the tenant "
+                                    + "domain of the certificate owner could not be resolved.",
                             response = ErrorResponse.class)
             })
     Response validateCertificate(

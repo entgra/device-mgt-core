@@ -34,6 +34,7 @@ import io.entgra.device.mgt.core.certificate.mgt.core.exception.KeystoreExceptio
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.TransactionManagementException;
 import io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateGenerator;
 import io.entgra.device.mgt.core.certificate.mgt.core.impl.KeyStoreReader;
+import io.entgra.device.mgt.core.certificate.mgt.core.internal.CertificateManagementDataHolder;
 
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.Metadata;
@@ -41,6 +42,8 @@ import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
+import org.wso2.carbon.user.api.UserStoreException;
+import org.wso2.carbon.user.core.service.RealmService;
 
 
 import java.io.InputStream;
@@ -322,7 +325,40 @@ public class CertificateManagementServiceImpl implements CertificateManagementSe
         if (notAfter == null || new Date().after(notAfter)) {
             return CertificateValidationResult.invalid(CertificateValidationResult.Reason.EXPIRED);
         }
-        return CertificateValidationResult.valid(owner.getTenantId(), owner.getUsername());
+        int tenantId = owner.getTenantId();
+        return CertificateValidationResult.valid(tenantId, resolveTenantDomain(tenantId), owner.getUsername());
+    }
+
+    /**
+     * Resolves the tenant domain of a tenant id through the Carbon tenant manager. Used only for a valid validation
+     * result; an unresolvable domain is a hard error (ticket 21215, CV-FR-007).
+     *
+     * @param tenantId tenant id of the matched certificate entry
+     * @return the tenant domain, never null or empty
+     * @throws CertificateManagementException if the realm service is unavailable, the lookup fails or no domain
+     *                                        is registered for the tenant
+     */
+    private String resolveTenantDomain(int tenantId) throws CertificateManagementException {
+        RealmService realmService = CertificateManagementDataHolder.getInstance().getRealmService();
+        if (realmService == null) {
+            String msg = "Realm service is not available to resolve the tenant domain of tenant " + tenantId;
+            log.error(msg);
+            throw new CertificateManagementException(msg);
+        }
+        String tenantDomain;
+        try {
+            tenantDomain = realmService.getTenantManager().getDomain(tenantId);
+        } catch (UserStoreException e) {
+            String msg = "Error occurred while resolving the tenant domain of tenant " + tenantId;
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        }
+        if (StringUtils.isEmpty(tenantDomain)) {
+            String msg = "No tenant domain is registered for tenant " + tenantId;
+            log.error(msg);
+            throw new CertificateManagementException(msg);
+        }
+        return tenantDomain;
     }
 
 }

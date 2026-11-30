@@ -20,8 +20,8 @@ package io.entgra.device.mgt.core.certificate.mgt.core.dto;
 
 /**
  * Outcome of validating a presented certificate against the stored certificate entries of all tenants.
- * When the certificate is valid, the tenant id and username of the matching entry are carried; otherwise a reason
- * is carried and the tenant id and username are null.
+ * When the certificate is valid, the tenant id, tenant domain and username of the matching entry are carried;
+ * otherwise a reason is carried and the tenant id, tenant domain and username are null.
  */
 public class CertificateValidationResult {
 
@@ -40,24 +40,27 @@ public class CertificateValidationResult {
     private final boolean valid;
     private final Reason reason;
     private final Integer tenantId;
+    private final String tenantDomain;
     private final String username;
 
-    private CertificateValidationResult(boolean valid, Reason reason, Integer tenantId, String username) {
+    private CertificateValidationResult(boolean valid, Reason reason, Integer tenantId, String tenantDomain,
+                                        String username) {
         this.valid = valid;
         this.reason = reason;
         this.tenantId = tenantId;
+        this.tenantDomain = tenantDomain;
         this.username = username;
     }
 
-    public static CertificateValidationResult valid(int tenantId, String username) {
-        return new CertificateValidationResult(true, null, tenantId, username);
+    public static CertificateValidationResult valid(int tenantId, String tenantDomain, String username) {
+        return new CertificateValidationResult(true, null, tenantId, tenantDomain, username);
     }
 
     public static CertificateValidationResult invalid(Reason reason) {
         if (reason == null) {
             throw new IllegalArgumentException("Reason is required for an invalid result");
         }
-        return new CertificateValidationResult(false, reason, null, null);
+        return new CertificateValidationResult(false, reason, null, null, null);
     }
 
     public boolean isValid() {
@@ -70,6 +73,10 @@ public class CertificateValidationResult {
 
     public Integer getTenantId() {
         return tenantId;
+    }
+
+    public String getTenantDomain() {
+        return tenantDomain;
     }
 
     public String getUsername() {

@@ -25,13 +25,21 @@ import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateManagementD
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationResult;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationResult.Reason;
+import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
+import io.entgra.device.mgt.core.certificate.mgt.core.internal.CertificateManagementDataHolder;
 import io.entgra.device.mgt.core.certificate.mgt.core.service.CertificateManagementServiceImpl;
 import io.entgra.device.mgt.core.certificate.mgt.core.util.DummyCertificate;
 import io.entgra.device.mgt.core.certificate.mgt.core.util.TestUtils;
+import org.mockito.Mockito;
 import org.testng.Assert;
+import org.testng.annotations.AfterClass;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
+import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import org.wso2.carbon.user.api.UserStoreException;
+import org.wso2.carbon.user.core.service.RealmService;
+import org.wso2.carbon.user.core.tenant.TenantManager;
 
 import java.math.BigInteger;
 import java.security.cert.X509Certificate;
@@ -45,15 +53,21 @@ import java.util.Locale;
 
 /**
  * Tests for the tenant-free certificate lookup and the certificate validation operation (ticket 21215,
- * CV-AC-001 to CV-AC-007). Rows are written straight into the H2 DM_DEVICE_CERTIFICATE table so that the tenant
- * and username of each row can be chosen.
+ * CV-AC-001 to CV-AC-007, CV-AC-011, CV-AC-012). Rows are written straight into the H2 DM_DEVICE_CERTIFICATE table so that the tenant
+ * and username of each row can be chosen. The realm service is mocked so that the tenant domain lookup (CR-01,
+ * CV-FR-007) can be controlled; the data holder's previous realm service is restored after the class.
  */
 public class CertificateValidationTests extends BaseDeviceManagementCertificateTest {
 
     private static final String SPEC_SERIAL = "124380353155528759302";
     private static final long DAY = 24L * 60 * 60 * 1000;
 
+    private static final String SUPER_TENANT_DOMAIN = "carbon.super";
+    private static final String TENANT5_DOMAIN = "tenant5.com";
+
     private CertificateManagementServiceImpl managementService;
+    private RealmService previousRealmService;
+    private TenantManager tenantManager;
 
     @BeforeClass
     @Override
@@ -61,6 +75,22 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         initDataSource();
         CertificateManagementDAOFactory.init(this.getDataSource());
         managementService = CertificateManagementServiceImpl.getInstance();
+        previousRealmService = CertificateManagementDataHolder.getInstance().getRealmService();
+    }
+
+    @AfterClass
+    public void restoreRealmService() {
+        CertificateManagementDataHolder.getInstance().setRealmService(previousRealmService);
+    }
+
+    @BeforeMethod
+    public void mockRealmService() throws Exception {
+        tenantManager = Mockito.mock(TenantManager.class);
+        Mockito.doReturn(SUPER_TENANT_DOMAIN).when(tenantManager).getDomain(-1234);
+        Mockito.doReturn(TENANT5_DOMAIN).when(tenantManager).getDomain(5);
+        RealmService realmService = Mockito.mock(RealmService.class);
+        Mockito.doReturn(tenantManager).when(realmService).getTenantManager();
+        CertificateManagementDataHolder.getInstance().setRealmService(realmService);
     }
 
     @AfterMethod
@@ -170,6 +200,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertTrue(result.isValid());
         Assert.assertNull(result.getReason());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(-1234));
+        Assert.assertEquals(result.getTenantDomain(), SUPER_TENANT_DOMAIN);
         Assert.assertEquals(result.getUsername(), "admin");
     }
 
@@ -190,7 +221,8 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertEquals(result.getUsername(), "tenant5user");
     }
 
-    @Test(description = "CV-AC-003: a certificate stored in a tenant other than the caller's is valid for that tenant")
+    @Test(description = "CV-AC-003: a certificate stored in a tenant other than the caller's is valid for that "
+            + "tenant, with that tenant's domain")
     public void testOtherTenant() throws Exception {
         // The caller's tenant is the super tenant (-1234), set up by BaseDeviceManagementCertificateTest.
         insertRow("44444444444444444", 5, "tenant5user");
@@ -198,6 +230,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
                 managementService.validateCertificate(current(new BigInteger("44444444444444444")));
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
+        Assert.assertEquals(result.getTenantDomain(), TENANT5_DOMAIN);
         Assert.assertEquals(result.getUsername(), "tenant5user");
     }
 
@@ -209,6 +242,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
         Assert.assertNull(result.getTenantId());
+        Assert.assertNull(result.getTenantDomain());
         Assert.assertNull(result.getUsername());
     }
 
@@ -220,6 +254,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.EXPIRED);
         Assert.assertNull(result.getTenantId());
+        Assert.assertNull(result.getTenantDomain());
         Assert.assertNull(result.getUsername());
     }
 
@@ -298,5 +333,73 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         CertificateValidationResult result = managementService.validateCertificate(current(new BigInteger(serial)));
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
+    }
+
+    @Test(description = "CR-01 / CV-FR-007: the super tenant resolves to carbon.super and the lookup is made once")
+    public void testSuperTenantDomain() throws Exception {
+        insertRow("16161616161616161", -1234, "admin");
+        CertificateValidationResult result =
+                managementService.validateCertificate(current(new BigInteger("16161616161616161")));
+        Assert.assertTrue(result.isValid());
+        Assert.assertEquals(result.getTenantDomain(), SUPER_TENANT_DOMAIN);
+        Mockito.verify(tenantManager, Mockito.times(1)).getDomain(-1234);
+    }
+
+    @Test(description = "CV-AC-011: a tenant manager failure fails the validation")
+    public void testTenantDomainLookupThrows() throws Exception {
+        insertRow("17171717171717171", 5, "tenant5user");
+        Mockito.doThrow(new UserStoreException("user store down")).when(tenantManager).getDomain(5);
+        assertValidationFails(new BigInteger("17171717171717171"));
+    }
+
+    @Test(description = "CV-AC-011: a null tenant domain fails the validation")
+    public void testTenantDomainNull() throws Exception {
+        insertRow("18181818181818181", 5, "tenant5user");
+        Mockito.doReturn(null).when(tenantManager).getDomain(5);
+        assertValidationFails(new BigInteger("18181818181818181"));
+    }
+
+    @Test(description = "CV-AC-011: an empty tenant domain fails the validation")
+    public void testTenantDomainEmpty() throws Exception {
+        insertRow("19191919191919191", 5, "tenant5user");
+        Mockito.doReturn("").when(tenantManager).getDomain(5);
+        assertValidationFails(new BigInteger("19191919191919191"));
+    }
+
+    @Test(description = "CV-FR-007: a missing realm service fails the validation")
+    public void testRealmServiceMissing() throws Exception {
+        insertRow("20202020202020202", -1234, "admin");
+        CertificateManagementDataHolder.getInstance().setRealmService(null);
+        assertValidationFails(new BigInteger("20202020202020202"));
+    }
+
+    @Test(description = "CV-AC-012: the tenant manager is not called for NOT_REGISTERED, AMBIGUOUS or EXPIRED")
+    public void testNoDomainLookupForInvalidResults() throws Exception {
+        CertificateValidationResult result =
+                managementService.validateCertificate(current(new BigInteger("21212121212121212")));
+        Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
+        Assert.assertNull(result.getTenantDomain());
+
+        insertRow("22222222222222223", -1234, "admin");
+        insertRow("22222222222222223", 5, "admin");
+        result = managementService.validateCertificate(current(new BigInteger("22222222222222223")));
+        Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
+        Assert.assertNull(result.getTenantDomain());
+
+        insertRow("23232323232323232", 5, "tenant5user");
+        result = managementService.validateCertificate(expired(new BigInteger("23232323232323232")));
+        Assert.assertEquals(result.getReason(), Reason.EXPIRED);
+        Assert.assertNull(result.getTenantDomain());
+
+        Mockito.verify(tenantManager, Mockito.never()).getDomain(Mockito.anyInt());
+    }
+
+    private void assertValidationFails(BigInteger serial) {
+        try {
+            managementService.validateCertificate(current(serial));
+            Assert.fail("Expected a CertificateManagementException when the tenant domain cannot be resolved");
+        } catch (CertificateManagementException e) {
+            // expected: CV-FR-007 hard error, mapped to 500 by the admin API
+        }
     }
 }

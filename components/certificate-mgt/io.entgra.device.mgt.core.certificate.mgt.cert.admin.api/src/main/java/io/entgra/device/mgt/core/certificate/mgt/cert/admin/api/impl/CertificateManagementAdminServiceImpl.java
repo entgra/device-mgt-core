@@ -336,6 +336,7 @@ public class CertificateManagementAdminServiceImpl implements CertificateManagem
             response.setValid(result.isValid());
             if (result.isValid()) {
                 response.setTenantId(result.getTenantId());
+                response.setTenantDomain(result.getTenantDomain());
                 response.setUsername(result.getUsername());
             } else {
                 response.setReason(result.getReason().name());
