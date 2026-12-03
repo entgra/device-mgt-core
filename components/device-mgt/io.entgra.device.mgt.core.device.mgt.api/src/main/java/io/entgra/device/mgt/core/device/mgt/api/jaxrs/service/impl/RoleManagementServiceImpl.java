@@ -22,6 +22,9 @@ import com.google.gson.Gson;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.exception.APIManagerPublisherException;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleInfo;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RolePermissionTree;
+import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.PermissionScopeMetadata;
+import java.util.Map;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.RoleManagementService;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.FilteringUtil;
@@ -29,6 +32,7 @@ import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.RequestV
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.Constants;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.DeviceMgtAPIUtils;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.SetReferenceTransformer;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.PermissionTreeOrdering;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.group.mgt.GroupManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.Metadata;
@@ -284,7 +288,18 @@ public class RoleManagementServiceImpl implements RoleManagementService {
                     log.debug("No permissions found for the role '" + roleName + "'");
                 }
             }
-            return Response.status(Response.Status.OK).entity(rolePermissions).build();
+            if (rolePermissions == null) {
+                return Response.ok().entity(rolePermissions).build();
+            }
+            Map<String, PermissionScopeMetadata> metadata = Collections.emptyMap();
+            try {
+                if (DeviceMgtAPIUtils.getApiPublisher() != null) {
+                    metadata = DeviceMgtAPIUtils.getApiPublisher().getPermissionScopeMetadata();
+                }
+            } catch (APIManagerPublisherException e) {
+                log.warn("Scope presentation metadata unavailable; returning permission tree without metadata", e);
+            }
+            return Response.ok(new RolePermissionTree(rolePermissions, metadata)).build();
         } catch (UserAdminException e) {
             String msg = "Error occurred while retrieving the permissions of role '" + roleName + "'";
             log.error(msg, e);
@@ -372,6 +387,7 @@ public class RoleManagementServiceImpl implements RoleManagementService {
         }
         UIPermissionNode[] deviceMgtPermissions = new UIPermissionNode[deviceMgtPermissionsList.size()];
         rolePermissions.setNodeList(deviceMgtPermissionsList.toArray(deviceMgtPermissions));
+        PermissionTreeOrdering.sort(rolePermissions);
         return rolePermissions;
     }
 
@@ -809,12 +825,13 @@ public class RoleManagementServiceImpl implements RoleManagementService {
     /**
      * Update the role's permissions. This will function in the fire and forget pattern and run on a new thread.
      *
-     * @param roleName  Role Name
+     * @param roleName  Role Name (may be user-store qualified, e.g. {@code PRIMARY/TestRole})
      * @param roleInfo  {@link RoleInfo}
      * @param userRealm {@link UserRealm}
      */
     private void updatePermissions(String roleName, RoleInfo roleInfo, UserRealm userRealm) {
         String tenantDomain = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain(true);
+        final String scopeRoleName = getScopeBindingRoleName(roleName);
         Thread thread = new Thread(() -> {
             try {
                 PrivilegedCarbonContext.startTenantFlow();
@@ -832,14 +849,14 @@ public class RoleManagementServiceImpl implements RoleManagementService {
                     }
                 }
                 DeviceMgtAPIUtils.getApiPublisher().updateScopeRoleMapping(
-                        roleName,
+                        scopeRoleName,
                         RoleManagementServiceImpl.this.getPlatformUIPermissions(roleName, userRealm, roleInfo.getPermissions()),
                         RoleManagementServiceImpl.this.getPlatformUIPermissions(roleName, userRealm, roleInfo.getRemovedPermissions())
                 );
             } catch (APIManagerPublisherException | UserAdminException | UserStoreException e) {
                 log.error("Error occurred while updating role permissions.", e);
                 try {
-                    DeviceMgtAPIUtils.getApiPublisher().notifyRolePermissionUpdate(roleName, false);
+                    DeviceMgtAPIUtils.getApiPublisher().notifyRolePermissionUpdate(scopeRoleName, false);
                 } catch (Exception notifyError) {
                     log.error("Failed to publish role permission failure notification.", notifyError);
                 }
@@ -848,6 +865,22 @@ public class RoleManagementServiceImpl implements RoleManagementService {
             }
         });
         thread.start();
+    }
+
+    /**
+     * Role name to store in APIM/IS scope bindings.
+     * {@code PRIMARY/Role} → {@code Role}; secondary domains and hybrid roles are unchanged
+     * ({@code LDAP/Role}, {@code Internal/everyone}).
+     */
+    private static String getScopeBindingRoleName(String roleName) {
+        if (roleName == null || roleName.isEmpty()) {
+            return roleName;
+        }
+        String primaryPrefix = PRIMARY_USER_STORE + "/";
+        if (roleName.regionMatches(true, 0, primaryPrefix, 0, primaryPrefix.length())) {
+            return roleName.substring(primaryPrefix.length());
+        }
+        return roleName;
     }
 
     /**

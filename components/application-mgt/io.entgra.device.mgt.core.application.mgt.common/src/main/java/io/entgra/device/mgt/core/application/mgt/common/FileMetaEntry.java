@@ -20,6 +20,17 @@
 package io.entgra.device.mgt.core.application.mgt.common;
 
 public class FileMetaEntry {
+    // Validated by the Publisher caller; retained for subsequent chunk authorization.
+    private String applicationType;
+
+    public String getApplicationType() {
+        return applicationType;
+    }
+
+    public void setApplicationType(String applicationType) {
+        this.applicationType = applicationType;
+    }
+
     private String fileName;
     private String extension;
 

@@ -24,7 +24,7 @@ import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleInfo;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.Constants;
 import io.swagger.annotations.*;
-import org.wso2.carbon.user.mgt.common.UIPermissionNode;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RolePermissionTree;
 
 import javax.ws.rs.*;
 import javax.ws.rs.core.MediaType;
@@ -377,7 +377,7 @@ public interface RoleManagementService {
                         "role. In  WSO2 IoTS you are able to configure permissions based on the responsibilities carried " +
                         "out by various roles. Therefore, if you wish to retrieve the permission details of a role, you can do " +
                         "so using this REST API.",
-                response = UIPermissionNode.class,
+                response = RolePermissionTree.class,
                 responseContainer = "List",
                 tags = "Role Management",
                 extensions = {
@@ -391,7 +391,7 @@ public interface RoleManagementService {
                         @ApiResponse(
                                 code = 200,
                                 message = "OK. \n Successfully fetched the permissions details for the specified role.",
-                                response = UIPermissionNode.class,
+                                response = RolePermissionTree.class,
                                 responseContainer = "List",
                                 responseHeaders = {
                                         @ResponseHeader(

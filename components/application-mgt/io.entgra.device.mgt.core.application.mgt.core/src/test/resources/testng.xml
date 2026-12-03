@@ -22,6 +22,7 @@
 <suite name="ApplicationManagementCore">
     <test name="Util classes tests" preserve-order="true">
         <classes>
+            <class name="io.entgra.device.mgt.core.application.mgt.core.FileTransferTypeTest"/>
             <class name="io.entgra.device.mgt.core.application.mgt.core.BaseTestCase"/>
             <class name="io.entgra.device.mgt.core.application.mgt.core.dao.ApplicationManagementDAOTest"/>
             <class name="io.entgra.device.mgt.core.application.mgt.core.management.ApplicationManagementTest"/>

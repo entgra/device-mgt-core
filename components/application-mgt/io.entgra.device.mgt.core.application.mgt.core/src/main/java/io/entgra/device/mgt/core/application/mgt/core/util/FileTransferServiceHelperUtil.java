@@ -106,6 +106,7 @@ public class FileTransferServiceHelperUtil {
         try {
             byte []metaEntryByteContent = Files.readAllBytes(metaEntry);
             FileMetaEntry fileMetaEntry = gson.fromJson(new String(metaEntryByteContent, StandardCharsets.UTF_8), FileMetaEntry.class);
+            fileDescriptor.setApplicationType(fileMetaEntry.getApplicationType());
             fileDescriptor.setFileName(fileMetaEntry.getFileName());
             fileDescriptor.setActualFileSize(fileMetaEntry.getSize());
             fileDescriptor.setFullQualifiedName(fileMetaEntry.getFileName() + "." + fileMetaEntry.getExtension());

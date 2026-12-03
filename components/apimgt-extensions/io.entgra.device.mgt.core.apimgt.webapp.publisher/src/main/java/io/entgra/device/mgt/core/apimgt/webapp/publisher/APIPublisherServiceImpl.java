@@ -38,6 +38,7 @@ import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.Unexpected
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.util.APIPublisherUtils;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.config.WebappPublisherConfig;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.ApiScope;
+import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.PermissionScopeMetadata;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.ApiUriTemplate;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.exception.APIManagerPublisherException;
 import io.entgra.device.mgt.core.apimgt.webapp.publisher.internal.APIPublisherDataHolder;
@@ -953,6 +954,45 @@ public class APIPublisherServiceImpl implements APIPublisherService {
         apiInfo.setAdvertiseInfo(null);
 
         return apiInfo;
+    }
+
+    @Override
+    public Map<String, PermissionScopeMetadata> getPermissionScopeMetadata() throws APIManagerPublisherException {
+        try {
+            Scope[] scopes = APIPublisherDataHolder.getInstance().getPublisherRESTAPIServices().getScopes();
+            Map<String, PermissionScopeMetadata> byScope = new HashMap<>();
+            if (scopes != null) {
+                for (Scope scope : scopes) {
+                    byScope.put(scope.getName(), new PermissionScopeMetadata(scope.getName(),
+                            scope.getDisplayName(), scope.getDescription()));
+                }
+            }
+            Map<String, PermissionScopeMetadata> result = new HashMap<>();
+            APIPublisherDataHolder.getInstance().getPermScopeMapping().forEach((path, key) -> {
+                if (byScope.containsKey(key)) {
+                    // AnnotationProcessor aggregates multiple permission paths with spaces.
+                    for (String permission : path.trim().split("\\s+")) {
+                        if (!permission.isEmpty()) {
+                            result.merge(permission, byScope.get(key), (left, right) ->
+                                    left.getScopeKey().compareTo(right.getScopeKey()) <= 0 ? left : right);
+                        }
+                    }
+                }
+            });
+            return result;
+        } catch (APIServicesException e) {
+            String errorMsg = "API services exception while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
+        } catch (BadRequestException e) {
+            String errorMsg = "Bad request while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
+        } catch (UnexpectedResponseException e) {
+            String errorMsg = "Unexpected response while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
+        }
     }
 
     /**

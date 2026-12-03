@@ -22,6 +22,9 @@ import io.entgra.device.mgt.core.apimgt.webapp.publisher.exception.APIManagerPub
 import io.entgra.device.mgt.core.device.mgt.core.config.permission.DefaultPermission;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
+import io.entgra.device.mgt.core.apimgt.webapp.publisher.dto.PermissionScopeMetadata;
 
 /**
  * This interface represents all methods related to API manipulation that's done as part of API-Management tasks.
@@ -63,5 +66,10 @@ public interface APIPublisherService {
      * @param success  whether the update succeeded
      */
     void notifyRolePermissionUpdate(String roleName, boolean success);
+
+    /** Current-tenant published scope presentation data; excludes role bindings. */
+    default Map<String, PermissionScopeMetadata> getPermissionScopeMetadata() throws APIManagerPublisherException {
+        return Collections.emptyMap();
+    }
 
 }
