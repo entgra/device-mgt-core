@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018 - 2023, Entgra (Pvt) Ltd. (http://www.entgra.io) All Rights Reserved.
+ * Copyright (c) 2018 - 2026, Entgra (Pvt) Ltd. (http://www.entgra.io) All Rights Reserved.
  *
  * Entgra (Pvt) Ltd. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -18,14 +18,18 @@
 
 package io.entgra.device.mgt.core.application.mgt.core;
 
-import io.entgra.device.mgt.core.application.mgt.common.FileMetaEntry;
+import io.entgra.device.mgt.core.application.mgt.common.ApplicationType;
 import io.entgra.device.mgt.core.application.mgt.common.FileDescriptor;
+import io.entgra.device.mgt.core.application.mgt.common.FileMetaEntry;
 import io.entgra.device.mgt.core.application.mgt.core.util.FileTransferServiceHelperUtil;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.stream.Stream;
 
 public class FileTransferTypeTest {
@@ -36,7 +40,12 @@ public class FileTransferTypeTest {
         try {
             System.setProperty("java.io.tmpdir", temporary.toString());
             FileTransferServiceHelperUtil.createDefaultRootStructure();
-            for (String type : new String[]{"ENTERPRISE", "PUBLIC", "WEB_CLIP", "CUSTOM", "ANDROID_ENTERPRISE", null}) {
+            List<String> types = new ArrayList<>();
+            for (ApplicationType applicationType : ApplicationType.values()) {
+                types.add(applicationType.name());
+            }
+            types.add(null);
+            for (String type : types) {
                 FileMetaEntry metadata = new FileMetaEntry();
                 metadata.setFileName("fixture");
                 metadata.setExtension("apk");

@@ -980,8 +980,18 @@ public class APIPublisherServiceImpl implements APIPublisherService {
                 }
             });
             return result;
-        } catch (APIServicesException | BadRequestException | UnexpectedResponseException e) {
-            throw new APIManagerPublisherException("Unable to retrieve scope presentation metadata", e);
+        } catch (APIServicesException e) {
+            String errorMsg = "API services exception while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
+        } catch (BadRequestException e) {
+            String errorMsg = "Bad request while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
+        } catch (UnexpectedResponseException e) {
+            String errorMsg = "Unexpected response while retrieving scope presentation metadata";
+            log.error(errorMsg, e);
+            throw new APIManagerPublisherException(errorMsg, e);
         }
     }
 

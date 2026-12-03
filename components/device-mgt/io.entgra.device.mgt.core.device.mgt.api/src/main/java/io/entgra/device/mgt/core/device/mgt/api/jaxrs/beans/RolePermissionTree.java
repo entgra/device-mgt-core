@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018 - 2023, Entgra (Pvt) Ltd. (http://www.entgra.io) All Rights Reserved.
+ * Copyright (c) 2018 - 2026, Entgra (Pvt) Ltd. (http://www.entgra.io) All Rights Reserved.
  *
  * Entgra (Pvt) Ltd. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -37,13 +37,26 @@ public class RolePermissionTree extends UIPermissionNode {
         this.scopeMetadata = Collections.unmodifiableMap(visible);
     }
 
+    /**
+     * Copies presentation metadata for {@code node} and its descendants into {@code visible}.
+     * Only resource paths that exist in {@code source} are retained so the response map stays
+     * limited to permissions present in this tree.
+     *
+     * @param node    current permission-tree node (null-safe)
+     * @param source  full permission-path → scope metadata map from the publisher
+     * @param visible accumulator of metadata entries that appear in this tree
+     */
     private void collect(UIPermissionNode node, Map<String, PermissionScopeMetadata> source,
                          Map<String, PermissionScopeMetadata> visible) {
-        if (node == null || source == null) return;
+        if (node == null || source == null) {
+            return;
+        }
         if (source.containsKey(node.getResourcePath())) {
             visible.put(node.getResourcePath(), source.get(node.getResourcePath()));
         }
-        for (UIPermissionNode child : node.getNodeList()) collect(child, source, visible);
+        for (UIPermissionNode child : node.getNodeList()) {
+            collect(child, source, visible);
+        }
     }
 
     public Map<String, PermissionScopeMetadata> getScopeMetadata() { return scopeMetadata; }
