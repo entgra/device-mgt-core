@@ -393,6 +393,10 @@ public interface UserManagementAdminService {
             @ApiResponse(
                     code = 500,
                     message = "Internal Server Error. \n Server error occurred while updating scope bindings.",
+                    response = ErrorResponse.class),
+            @ApiResponse(
+                    code = 503,
+                    message = "Service Unavailable. \n The scope bindings update service cannot accept more requests.",
                     response = ErrorResponse.class)
     })
     Response updateTenantScopeBindings(

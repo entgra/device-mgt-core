@@ -25,6 +25,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import io.entgra.device.mgt.core.device.mgt.common.DeviceIdentifier;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.PrivacyComplianceException;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.PasswordResetWrapper;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleScopeBindingUpdateWrapper;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.admin.UserManagementAdminService;
@@ -45,6 +46,10 @@ import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @Path("/admin/users")
 @Produces(MediaType.APPLICATION_JSON)
@@ -52,6 +57,16 @@ import java.util.List;
 public class UserManagementAdminServiceImpl implements UserManagementAdminService {
 
     private static final Log log = LogFactory.getLog(UserManagementAdminServiceImpl.class);
+    private static final int SCOPE_BINDING_UPDATE_QUEUE_CAPACITY = 20;
+
+    private final ThreadPoolExecutor scopeBindingUpdateExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(SCOPE_BINDING_UPDATE_QUEUE_CAPACITY),
+            task -> new Thread(null, task, "scope-binding-update", 0L, false),
+            new ThreadPoolExecutor.AbortPolicy());
+
+    public void shutdownScopeBindingUpdateExecutor() {
+        scopeBindingUpdateExecutor.shutdown();
+    }
 
     @POST
     @Path("/credentials")
@@ -203,28 +218,31 @@ public class UserManagementAdminServiceImpl implements UserManagementAdminServic
             return Response.status(Response.Status.BAD_REQUEST).entity(msg).build();
         }
 
-        if (log.isDebugEnabled()) {
-            log.debug("Scope bindings update process has been initiated for tenant: " + tenantDomain
-                    + " and role: " + roleName);
+        try {
+            scopeBindingUpdateExecutor.execute(() -> {
+                try {
+                    TenantManagerAdminService tenantManagerAdminService = DeviceMgtAPIUtils.getTenantManagerAdminService();
+                    tenantManagerAdminService.updateTenantScopeBindings(tenantDomain, roleName, addedScopes, removedScopes);
+                    if (log.isDebugEnabled()) {
+                        log.debug("Scope bindings update process completed for tenant: " + tenantDomain
+                                + " and role: " + roleName);
+                    }
+                } catch (TenantMgtException | RuntimeException e) {
+                    log.error("Error occurred while updating scope bindings for tenant: " + tenantDomain
+                            + " and role: " + roleName, e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Response.Status status = Response.Status.SERVICE_UNAVAILABLE;
+            ErrorResponse error = new ErrorResponse.ErrorResponseBuilder()
+                    .setCode(status.getStatusCode())
+                    .setMessage("The scope binding update service cannot accept more requests right now. " +
+                            "Please try again shortly.")
+                    .build();
+            return Response.status(status).type(MediaType.APPLICATION_JSON_TYPE).entity(error).build();
         }
 
-        Thread thread = new Thread(() -> {
-            try {
-                TenantManagerAdminService tenantManagerAdminService = DeviceMgtAPIUtils.getTenantManagerAdminService();
-                tenantManagerAdminService.updateTenantScopeBindings(tenantDomain, roleName, addedScopes, removedScopes);
-                if (log.isDebugEnabled()) {
-                    log.debug("Scope bindings update process completed for tenant: " + tenantDomain
-                            + " and role: " + roleName);
-                }
-            } catch (TenantMgtException e) {
-                log.error("Error occurred while updating scope bindings for tenant: " + tenantDomain
-                        + " and role: " + roleName, e);
-            }
-        });
-        thread.setName("scope-binding-update-" + tenantDomain + "-" + roleName);
-        thread.start();
-
         return Response.status(Response.Status.ACCEPTED).entity("Scope bindings update request has been accepted " +
-                "and is being processed for tenant: " + tenantDomain).build();
+                "for asynchronous processing for tenant: " + tenantDomain).build();
     }
 }

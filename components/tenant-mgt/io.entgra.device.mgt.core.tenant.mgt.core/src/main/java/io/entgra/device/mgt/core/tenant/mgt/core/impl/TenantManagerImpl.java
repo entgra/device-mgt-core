@@ -58,10 +58,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public class TenantManagerImpl implements TenantManager {
     private static final Log log = LogFactory.getLog(TenantManagerImpl.class);
     private static final String PERMISSION_ACTION = "ui.execute";
+    private static final ConcurrentMap<Integer, Object> SCOPE_BINDING_UPDATE_LOCKS = new ConcurrentHashMap<>();
     TenantDAO tenantDao;
 
     public TenantManagerImpl() {
@@ -521,68 +524,74 @@ public class TenantManagerImpl implements TenantManager {
         }
         try {
             PrivilegedCarbonContext.startTenantFlow();
-            PrivilegedCarbonContext.getThreadLocalCarbonContext().setTenantDomain(tenantDomain, true);
-            PublisherRESTAPIServices publisherRESTAPIServices = TenantMgtDataHolder.getInstance().getPublisherRESTAPIServices();
+            PrivilegedCarbonContext context = PrivilegedCarbonContext.getThreadLocalCarbonContext();
+            context.setTenantDomain(tenantDomain, true);
+            Object tenantLock = SCOPE_BINDING_UPDATE_LOCKS.computeIfAbsent(context.getTenantId(), id -> new Object());
+            // APIM replaces the entire binding list, so keep the scope read and all writes under the same lock.
+            synchronized (tenantLock) {
+                PublisherRESTAPIServices publisherRESTAPIServices =
+                        TenantMgtDataHolder.getInstance().getPublisherRESTAPIServices();
 
-            Scope[] subTenantScopes = publisherRESTAPIServices.getScopes();
-            if (subTenantScopes == null) {
-                return;
-            }
+                Scope[] subTenantScopes = publisherRESTAPIServices.getScopes();
+                if (subTenantScopes == null) {
+                    return;
+                }
 
-            Map<String, Scope> scopeMap = new HashMap<>();
-            for (Scope scope : subTenantScopes) {
-                scopeMap.put(scope.getName(), scope);
-            }
+                Map<String, Scope> scopeMap = new HashMap<>();
+                for (Scope scope : subTenantScopes) {
+                    scopeMap.put(scope.getName(), scope);
+                }
 
-            if (hasAdditions) {
-                for (String scopeName : addedScopeNames) {
-                    Scope targetScope = scopeMap.get(scopeName);
-                    if (targetScope == null) {
-                        log.warn("Scope '" + scopeName + "' not found in tenant '" + tenantDomain + "'. Skipping.");
-                        continue;
-                    }
-                    List<String> bindings = targetScope.getBindings();
-                    if (bindings == null) {
-                        bindings = new ArrayList<>();
-                    }
-                    if (bindings.contains(roleName)) {
-                        if (log.isDebugEnabled()) {
-                            log.debug("Role '" + roleName + "' already present in bindings of scope '" + scopeName
-                                    + "' in tenant '" + tenantDomain + "'. Skipping.");
+                if (hasAdditions) {
+                    for (String scopeName : addedScopeNames) {
+                        Scope targetScope = scopeMap.get(scopeName);
+                        if (targetScope == null) {
+                            log.warn("Scope '" + scopeName + "' not found in tenant '" + tenantDomain + "'. Skipping.");
+                            continue;
                         }
-                        continue;
-                    }
-                    bindings.add(roleName);
-                    targetScope.setBindings(bindings);
-                    publisherRESTAPIServices.updateSharedScope(targetScope);
-                    if (log.isDebugEnabled()) {
-                        log.debug("Added role '" + roleName + "' to bindings of scope '" + scopeName
-                                + "' in tenant '" + tenantDomain + "'.");
+                        List<String> bindings = targetScope.getBindings();
+                        if (bindings == null) {
+                            bindings = new ArrayList<>();
+                        }
+                        if (bindings.contains(roleName)) {
+                            if (log.isDebugEnabled()) {
+                                log.debug("Role '" + roleName + "' already present in bindings of scope '" + scopeName
+                                        + "' in tenant '" + tenantDomain + "'. Skipping.");
+                            }
+                            continue;
+                        }
+                        bindings.add(roleName);
+                        targetScope.setBindings(bindings);
+                        publisherRESTAPIServices.updateSharedScope(targetScope);
+                        if (log.isDebugEnabled()) {
+                            log.debug("Added role '" + roleName + "' to bindings of scope '" + scopeName
+                                    + "' in tenant '" + tenantDomain + "'.");
+                        }
                     }
                 }
-            }
 
-            if (hasRemovals) {
-                for (String scopeName : removedScopeNames) {
-                    Scope targetScope = scopeMap.get(scopeName);
-                    if (targetScope == null) {
-                        log.warn("Scope '" + scopeName + "' not found in tenant '" + tenantDomain + "'. Skipping.");
-                        continue;
-                    }
-                    List<String> bindings = targetScope.getBindings();
-                    if (bindings == null || !bindings.contains(roleName)) {
-                        if (log.isDebugEnabled()) {
-                            log.debug("Role '" + roleName + "' not present in bindings of scope '" + scopeName
-                                    + "' in tenant '" + tenantDomain + "'. Skipping.");
+                if (hasRemovals) {
+                    for (String scopeName : removedScopeNames) {
+                        Scope targetScope = scopeMap.get(scopeName);
+                        if (targetScope == null) {
+                            log.warn("Scope '" + scopeName + "' not found in tenant '" + tenantDomain + "'. Skipping.");
+                            continue;
                         }
-                        continue;
-                    }
-                    bindings.remove(roleName);
-                    targetScope.setBindings(bindings);
-                    publisherRESTAPIServices.updateSharedScope(targetScope);
-                    if (log.isDebugEnabled()) {
-                        log.debug("Removed role '" + roleName + "' from bindings of scope '" + scopeName
-                                + "' in tenant '" + tenantDomain + "'.");
+                        List<String> bindings = targetScope.getBindings();
+                        if (bindings == null || !bindings.contains(roleName)) {
+                            if (log.isDebugEnabled()) {
+                                log.debug("Role '" + roleName + "' not present in bindings of scope '" + scopeName
+                                        + "' in tenant '" + tenantDomain + "'. Skipping.");
+                            }
+                            continue;
+                        }
+                        bindings.remove(roleName);
+                        targetScope.setBindings(bindings);
+                        publisherRESTAPIServices.updateSharedScope(targetScope);
+                        if (log.isDebugEnabled()) {
+                            log.debug("Removed role '" + roleName + "' from bindings of scope '" + scopeName
+                                    + "' in tenant '" + tenantDomain + "'.");
+                        }
                     }
                 }
             }
