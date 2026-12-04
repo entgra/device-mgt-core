@@ -25,7 +25,9 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import io.entgra.device.mgt.core.device.mgt.common.DeviceIdentifier;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.PrivacyComplianceException;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.PasswordResetWrapper;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.RoleScopeBindingUpdateWrapper;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.admin.UserManagementAdminService;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.CredentialManagementResponseBuilder;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.DeviceMgtAPIUtils;
@@ -43,6 +45,11 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @Path("/admin/users")
 @Produces(MediaType.APPLICATION_JSON)
@@ -50,6 +57,16 @@ import javax.ws.rs.core.Response;
 public class UserManagementAdminServiceImpl implements UserManagementAdminService {
 
     private static final Log log = LogFactory.getLog(UserManagementAdminServiceImpl.class);
+    private static final int SCOPE_BINDING_UPDATE_QUEUE_CAPACITY = 20;
+
+    private final ThreadPoolExecutor scopeBindingUpdateExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(SCOPE_BINDING_UPDATE_QUEUE_CAPACITY),
+            task -> new Thread(null, task, "scope-binding-update", 0L, false),
+            new ThreadPoolExecutor.AbortPolicy());
+
+    public void shutdownScopeBindingUpdateExecutor() {
+        scopeBindingUpdateExecutor.shutdown();
+    }
 
     @POST
     @Path("/credentials")
@@ -179,28 +196,53 @@ public class UserManagementAdminServiceImpl implements UserManagementAdminServic
     @Override
     public Response updateTenantScopeBindings(@PathParam("tenantDomain") String tenantDomain,
                                               @PathParam("roleName") String roleName,
-                                              java.util.List<String> scopeNames) {
-        try {
-            if (MultitenantConstants.SUPER_TENANT_DOMAIN_NAME.equals(tenantDomain)) {
-                String msg = "You are not allowed to update scope bindings for the super tenant.";
-                log.error(msg);
-                return Response.status(Response.Status.UNAUTHORIZED).entity(msg).build();
-            }
-
-            if (log.isDebugEnabled()) {
-                log.debug("Scope bindings update process has been initiated for tenant: " + tenantDomain
-                        + " and role: " + roleName);
-            }
-
-            TenantManagerAdminService tenantManagerAdminService = DeviceMgtAPIUtils.getTenantManagerAdminService();
-            tenantManagerAdminService.updateTenantScopeBindings(tenantDomain, roleName, scopeNames);
-
-            return Response.status(Response.Status.OK).entity("Scope bindings update process has been completed " +
-                    "successfully for tenant: " + tenantDomain).build();
-        } catch (TenantMgtException e) {
-            String msg = "Error occurred while updating scope bindings for tenant: " + tenantDomain;
-            log.error(msg, e);
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(msg).build();
+                                              RoleScopeBindingUpdateWrapper scopeBindings) {
+        if (MultitenantConstants.SUPER_TENANT_DOMAIN_NAME.equals(tenantDomain)) {
+            String msg = "You are not allowed to update scope bindings for the super tenant.";
+            log.error(msg);
+            return Response.status(Response.Status.UNAUTHORIZED).entity(msg).build();
         }
+
+        if (scopeBindings == null) {
+            String msg = "A request body containing the scopes to add and/or remove is required.";
+            log.error(msg);
+            return Response.status(Response.Status.BAD_REQUEST).entity(msg).build();
+        }
+
+        List<String> addedScopes = scopeBindings.getAddedScopes();
+        List<String> removedScopes = scopeBindings.getRemovedScopes();
+        if ((addedScopes == null || addedScopes.isEmpty())
+                && (removedScopes == null || removedScopes.isEmpty())) {
+            String msg = "At least one of 'addedScopes' or 'removedScopes' must be provided.";
+            log.error(msg);
+            return Response.status(Response.Status.BAD_REQUEST).entity(msg).build();
+        }
+
+        try {
+            scopeBindingUpdateExecutor.execute(() -> {
+                try {
+                    TenantManagerAdminService tenantManagerAdminService = DeviceMgtAPIUtils.getTenantManagerAdminService();
+                    tenantManagerAdminService.updateTenantScopeBindings(tenantDomain, roleName, addedScopes, removedScopes);
+                    if (log.isDebugEnabled()) {
+                        log.debug("Scope bindings update process completed for tenant: " + tenantDomain
+                                + " and role: " + roleName);
+                    }
+                } catch (TenantMgtException | RuntimeException e) {
+                    log.error("Error occurred while updating scope bindings for tenant: " + tenantDomain
+                            + " and role: " + roleName, e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Response.Status status = Response.Status.SERVICE_UNAVAILABLE;
+            ErrorResponse error = new ErrorResponse.ErrorResponseBuilder()
+                    .setCode(status.getStatusCode())
+                    .setMessage("The scope binding update service cannot accept more requests right now. " +
+                            "Please try again shortly.")
+                    .build();
+            return Response.status(status).type(MediaType.APPLICATION_JSON_TYPE).entity(error).build();
+        }
+
+        return Response.status(Response.Status.ACCEPTED).entity("Scope bindings update request has been accepted " +
+                "for asynchronous processing for tenant: " + tenantDomain).build();
     }
 }
