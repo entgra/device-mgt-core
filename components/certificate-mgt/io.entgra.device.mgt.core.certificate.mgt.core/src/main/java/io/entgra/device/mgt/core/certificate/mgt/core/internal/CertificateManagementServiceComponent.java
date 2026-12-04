@@ -35,6 +35,7 @@ import org.apache.commons.logging.LogFactory;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.*;
+import org.wso2.carbon.user.core.service.RealmService;
 
 @Component(
         name = "io.entgra.device.mgt.core.certificate.mgt.core.internal.CertificateManagementServiceComponent",
@@ -105,6 +106,26 @@ public class CertificateManagementServiceComponent {
             log.debug("Removing Device Management Service");
         }
         CertificateManagementDataHolder.getInstance().setDeviceManagementService(null);
+    }
+
+    @Reference(
+            name = "user.realmservice.default",
+            service = org.wso2.carbon.user.core.service.RealmService.class,
+            cardinality = ReferenceCardinality.MANDATORY,
+            policy = ReferencePolicy.STATIC,
+            unbind = "unsetRealmService")
+    protected void setRealmService(RealmService realmService) {
+        if (log.isDebugEnabled()) {
+            log.debug("Setting Realm Service");
+        }
+        CertificateManagementDataHolder.getInstance().setRealmService(realmService);
+    }
+
+    protected void unsetRealmService(RealmService realmService) {
+        if (log.isDebugEnabled()) {
+            log.debug("Removing Realm Service");
+        }
+        CertificateManagementDataHolder.getInstance().setRealmService(null);
     }
 
     private void setupDeviceManagementSchema(DataSourceConfig config) throws CertificateManagementException {
