@@ -20,7 +20,7 @@
     <parent>
         <artifactId>tenant-mgt-feature</artifactId>
         <groupId>io.entgra.device.mgt.core</groupId>
-        <version>8.0.0</version>
+        <version>8.0.1-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
