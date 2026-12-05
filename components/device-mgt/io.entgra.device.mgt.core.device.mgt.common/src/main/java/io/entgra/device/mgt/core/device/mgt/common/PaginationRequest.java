@@ -25,6 +25,8 @@ import java.util.*;
  */
 public class PaginationRequest {
 
+    private boolean requireApplications = true;
+    private boolean requireFeatures = true;
     private int startIndex;
     private int rowCount;
     private int groupId;
@@ -63,6 +65,22 @@ public class PaginationRequest {
         this.startIndex = start;
         this.rowCount = rowCount;
     }
+    public boolean isRequireApplications() {
+        return requireApplications;
+    }
+
+    public void setRequireApplications(boolean requireApplications) {
+        this.requireApplications = requireApplications;
+    }
+
+    public boolean isRequireFeatures() {
+        return requireFeatures;
+    }
+
+    public void setRequireFeatures(boolean requireFeatures) {
+        this.requireFeatures = requireFeatures;
+    }
+
     public int getStartIndex() {
         return startIndex;
     }

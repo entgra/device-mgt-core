@@ -158,7 +158,7 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(TEST_DEVICE_NAME, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
     }
 
@@ -178,22 +178,22 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null,null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(TEST_DEVICE_NAME, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, null, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(TEST_DEVICE_NAME, TEST_DEVICE_TYPE, null, null, null, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(TEST_DEVICE_NAME, TEST_DEVICE_TYPE, null, null, null, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, true,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
     }
 
@@ -307,7 +307,7 @@ public class DeviceManagementServiceImplTest {
         Mockito.when(deviceAccessAuthorizationService.isDeviceAdminUser()).thenReturn(true);
         deviceManagementService.getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null,
                                            DEFAULT_ROLE, DEFAULT_OWNERSHIP, null,null, DEFAULT_STATUS_LIST, 1,
-                                           0, 0, null, null, false, null, 10, 5);
+                                           0, 0, null, null, false, null, 10, 5, true, true);
     }
 
     @Test(description = "Testing get devices when user is the device admin")
@@ -326,11 +326,11 @@ public class DeviceManagementServiceImplTest {
 
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP
-                        , null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false, null, 10, 5);
+                        , null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false, null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, null, DEFAULT_USERNAME, DEFAULT_ROLE, DEFAULT_OWNERSHIP
-                        , null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false, null, 10, 5);
+                        , null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false, null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
     }
 
@@ -353,7 +353,7 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, "newuser", null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 0, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.UNAUTHORIZED.getStatusCode());
         Mockito.reset(this.deviceAccessAuthorizationService);
     }
@@ -375,17 +375,17 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 0, 0, 0, null, ifModifiedSince, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.NOT_MODIFIED.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 0, 0, 0, null, ifModifiedSince, true,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.NOT_MODIFIED.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 0, 0, 0, null, "ErrorModifiedSince",
-                        false, null, 10, 5);
+                        false, null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
     }
 
@@ -406,17 +406,17 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null,DEFAULT_STATUS_LIST, 0, 0, 0, since, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null,DEFAULT_STATUS_LIST, 0, 0, 0, since, null, true,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
         response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null,DEFAULT_STATUS_LIST, 0, 0, 0, "ErrorSince", null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
     }
 
@@ -439,7 +439,7 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
         Mockito.reset(this.deviceManagementProviderService);
     }
@@ -462,7 +462,7 @@ public class DeviceManagementServiceImplTest {
         Response response = this.deviceManagementService
                 .getDevices(null, TEST_DEVICE_TYPE, DEFAULT_USERNAME, null, DEFAULT_ROLE, DEFAULT_OWNERSHIP,
                         null, null, DEFAULT_STATUS_LIST, 1, 0, 0, null, null, false,
-                        null, 10, 5);
+                        null, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
         Mockito.reset(this.deviceAccessAuthorizationService);
     }
@@ -474,9 +474,9 @@ public class DeviceManagementServiceImplTest {
         PowerMockito.stub(PowerMockito.method(CarbonContext.class, "getThreadLocalCarbonContext"))
                 .toReturn(Mockito.mock(CarbonContext.class, Mockito.RETURNS_MOCKS));
 
-        Response response = this.deviceManagementService.getDeviceByUser(true, 10, 5);
+        Response response = this.deviceManagementService.getDeviceByUser(true, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
-        response = this.deviceManagementService.getDeviceByUser(false, 10, 5);
+        response = this.deviceManagementService.getDeviceByUser(false, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.OK.getStatusCode());
     }
 
@@ -489,7 +489,7 @@ public class DeviceManagementServiceImplTest {
         Mockito.when(this.deviceManagementProviderService.getDevicesOfUser(Mockito.any(PaginationRequest.class)))
                 .thenThrow(new DeviceManagementException());
 
-        Response response = this.deviceManagementService.getDeviceByUser(true, 10, 5);
+        Response response = this.deviceManagementService.getDeviceByUser(true, 10, 5, true, true);
         Assert.assertEquals(response.getStatus(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
     }
 
@@ -744,4 +744,99 @@ public class DeviceManagementServiceImplTest {
         Assert.assertEquals(response.getStatus(), Response.Status.BAD_REQUEST.getStatusCode());
         Mockito.reset(this.deviceManagementProviderService);
     }
+    @org.testng.annotations.DataProvider(name = "listCatalogueRequests")
+    public Object[][] listCatalogueRequests() {
+        java.util.List<Object[]> rows = new java.util.ArrayList<>();
+        for (String endpoint : new String[]{"getDevices", "getDeviceByUser"}) {
+            for (boolean info : new boolean[]{true, false}) {
+                for (String[] flags : new String[][]{{null, null}, {"false", "false"},
+                        {"false", "true"}, {"true", "false"}}) {
+                    rows.add(new Object[]{endpoint, info, flags[0], flags[1]});
+                }
+            }
+        }
+        return rows.toArray(new Object[0][]);
+    }
+
+    // 19763-T02 / UT-01,02,03,06 / ADLP-AC-001,002,003,006,007.
+    @Test(dataProvider = "listCatalogueRequests")
+    public void testListCatalogueRequestBinding(String endpoint, boolean info, String apps, String features)
+            throws Exception {
+        Mockito.reset(deviceManagementProviderService, deviceAccessAuthorizationService);
+        PowerMockito.stub(PowerMockito.method(DeviceMgtAPIUtils.class, "getDeviceManagementService"))
+                .toReturn(deviceManagementProviderService);
+        PowerMockito.stub(PowerMockito.method(DeviceMgtAPIUtils.class, "getDeviceAccessAuthorizationService"))
+                .toReturn(deviceAccessAuthorizationService);
+        CarbonContext context = Mockito.mock(CarbonContext.class);
+        Mockito.when(context.getUsername()).thenReturn(DEFAULT_USERNAME);
+        PowerMockito.stub(PowerMockito.method(CarbonContext.class, "getThreadLocalCarbonContext")).toReturn(context);
+        PowerMockito.stub(PowerMockito.method(MultitenantUtils.class, "getTenantAwareUsername"))
+                .toReturn(DEFAULT_USERNAME);
+        Mockito.when(deviceAccessAuthorizationService.isDeviceAdminUser()).thenReturn(true);
+        io.entgra.device.mgt.core.device.mgt.common.PaginationResult result =
+                new io.entgra.device.mgt.core.device.mgt.common.PaginationResult();
+        result.setData(new ArrayList<>());
+        Mockito.when(deviceManagementProviderService.getAllDevices(Mockito.any(PaginationRequest.class)))
+                .thenReturn(result);
+        Mockito.when(deviceManagementProviderService.getAllDevices(Mockito.any(PaginationRequest.class),
+                Mockito.anyBoolean())).thenReturn(result);
+        Mockito.when(deviceManagementProviderService.getDevicesOfUser(Mockito.any(PaginationRequest.class)))
+                .thenReturn(result);
+        Mockito.when(deviceManagementProviderService.getDevicesOfUser(Mockito.any(PaginationRequest.class),
+                Mockito.anyBoolean())).thenReturn(result);
+        java.lang.reflect.Method operation = java.util.Arrays.stream(DeviceManagementService.class.getMethods())
+                .filter(method -> method.getName().equals(endpoint)).findFirst().get();
+        Object[] args = new Object[operation.getParameterCount()];
+        java.util.Set<String> flagNames = new java.util.HashSet<>();
+        for (int i = 0; i < args.length; i++) {
+            java.lang.reflect.Parameter parameter = operation.getParameters()[i];
+            javax.ws.rs.QueryParam query = parameter.getAnnotation(javax.ws.rs.QueryParam.class);
+            String name = query == null ? "" : query.value();
+            if (name.equals("requireApplications") || name.equals("requireFeatures")) {
+                flagNames.add(name);
+                javax.ws.rs.DefaultValue defaultValue = parameter.getAnnotation(javax.ws.rs.DefaultValue.class);
+                Assert.assertNotNull(defaultValue, name + " must default to include");
+                Assert.assertEquals(defaultValue.value(), "true");
+                String value = name.equals("requireApplications") ? apps : features;
+                args[i] = Boolean.parseBoolean(value == null ? defaultValue.value() : value);
+            } else if (name.equals("requireDeviceInfo")) {
+                args[i] = info;
+            } else if (parameter.getType() == int.class) {
+                args[i] = name.equals("limit") ? 10 : 0;
+            }
+        }
+        Assert.assertEquals(flagNames.size(), 2, "Both catalogue opt-out query flags must exist");
+        Response response = (Response) operation.invoke(deviceManagementService, args);
+        Assert.assertEquals(response.getStatus(), 200);
+        org.mockito.ArgumentCaptor<PaginationRequest> request =
+                org.mockito.ArgumentCaptor.forClass(PaginationRequest.class);
+        if (endpoint.equals("getDevices")) {
+            if (info) Mockito.verify(deviceManagementProviderService).getAllDevices(request.capture());
+            else Mockito.verify(deviceManagementProviderService).getAllDevices(request.capture(), Mockito.eq(false));
+        } else {
+            if (info) Mockito.verify(deviceManagementProviderService).getDevicesOfUser(request.capture());
+            else Mockito.verify(deviceManagementProviderService).getDevicesOfUser(request.capture(), Mockito.eq(false));
+            Assert.assertEquals(request.getValue().getOwner(), DEFAULT_USERNAME);
+        }
+        Assert.assertEquals(PaginationRequest.class.getMethod("isRequireApplications").invoke(request.getValue()),
+                !"false".equals(apps));
+        Assert.assertEquals(PaginationRequest.class.getMethod("isRequireFeatures").invoke(request.getValue()),
+                !"false".equals(features));
+    }
+
+    // 19763-T02 / UT-07 / ADLP-AC-008: scope metadata remains enforced by the existing auth layer.
+    @Test
+    public void testListScopeIsUnchanged() {
+        for (String endpoint : new String[]{"getDevices", "getDeviceByUser"}) {
+            java.lang.reflect.Method operation = java.util.Arrays.stream(DeviceManagementService.class.getMethods())
+                    .filter(method -> method.getName().equals(endpoint)).findFirst().get();
+            io.swagger.annotations.ApiOperation metadata =
+                    operation.getAnnotation(io.swagger.annotations.ApiOperation.class);
+            boolean required = java.util.Arrays.stream(metadata.extensions())
+                    .flatMap(extension -> java.util.Arrays.stream(extension.properties()))
+                    .anyMatch(property -> property.value().equals("dm:devices:view"));
+            Assert.assertTrue(required, endpoint + " retains device-list authorization");
+        }
+    }
+
 }
