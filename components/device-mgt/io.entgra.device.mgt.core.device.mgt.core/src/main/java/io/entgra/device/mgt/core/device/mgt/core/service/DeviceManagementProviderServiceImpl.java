@@ -4490,11 +4490,14 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
     }
 
     /**
-     * Returns all the available information (device-info, location, applications and plugin-db data)
-     * of the given device list.
+     * List enrichment for callers that do not pass catalogue flags (for example firmware-filtered
+     * lists). Loads device-info and plugin properties only; applications and features stay skipped,
+     * matching pre-#19763 merge-target behaviour for these paths.
+     * GET /devices and GET /user-devices must call
+     * {@link #populateAllDeviceInfo(List, boolean, boolean)} with the request flags instead.
      */
     private List<Device> populateAllDeviceInfo(List<Device> allDevices) throws DeviceManagementException {
-        return populateAllDeviceInfo(allDevices, true, true);
+        return populateAllDeviceInfo(allDevices, false, false);
     }
 
     private List<Device> populateAllDeviceInfo(List<Device> allDevices, boolean requireApplications,
