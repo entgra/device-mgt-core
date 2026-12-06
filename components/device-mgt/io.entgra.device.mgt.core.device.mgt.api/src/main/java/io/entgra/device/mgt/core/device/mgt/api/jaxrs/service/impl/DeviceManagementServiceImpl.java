@@ -179,7 +179,9 @@ public class DeviceManagementServiceImpl implements DeviceManagementService {
             @QueryParam("requireDeviceInfo") boolean requireDeviceInfo,
             @QueryParam("tag") List<String> tags,
             @QueryParam("offset") int offset,
-            @QueryParam("limit") int limit) {
+            @QueryParam("limit") int limit,
+            @QueryParam("requireApplications") @DefaultValue("true") boolean requireApplications,
+            @QueryParam("requireFeatures") @DefaultValue("true") boolean requireFeatures) {
         try {
             if (!StringUtils.isEmpty(name) && !StringUtils.isEmpty(role)) {
                 String msg = "Request contains both name and role parameters. Only one is allowed at once.";
@@ -192,6 +194,8 @@ public class DeviceManagementServiceImpl implements DeviceManagementService {
             DeviceAccessAuthorizationService deviceAccessAuthorizationService =
                     DeviceMgtAPIUtils.getDeviceAccessAuthorizationService();
             PaginationRequest request = new PaginationRequest(offset, limit);
+            request.setRequireApplications(requireApplications);
+            request.setRequireFeatures(requireFeatures);
             PaginationResult result;
             DeviceList devices = new DeviceList();
 
@@ -397,11 +401,15 @@ public class DeviceManagementServiceImpl implements DeviceManagementService {
     @Override
     @Path("/user-devices")
     public Response getDeviceByUser(@QueryParam("requireDeviceInfo") boolean requireDeviceInfo,
-                                    @QueryParam("offset") int offset,
-                                    @QueryParam("limit") int limit) {
+            @QueryParam("offset") int offset,
+            @QueryParam("limit") int limit,
+            @QueryParam("requireApplications") @DefaultValue("true") boolean requireApplications,
+            @QueryParam("requireFeatures") @DefaultValue("true") boolean requireFeatures) {
 
         RequestValidationUtil.validatePaginationParameters(offset, limit);
         PaginationRequest request = new PaginationRequest(offset, limit);
+        request.setRequireApplications(requireApplications);
+        request.setRequireFeatures(requireFeatures);
         PaginationResult result;
         DeviceList devices = new DeviceList();
 

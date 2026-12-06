@@ -14,16 +14,16 @@ packaged defaults or database scripts alone. Use POMs and feature resources for
 artifact, dependency and packaging facts rather than duplicating version inventories.
 
 Before editing, inspect Git status, the relevant implementation, module POMs and
-tests. Preserve unrelated staged, unstaged and untracked work. Discover component
-specifications under `components/<component>/Specs/`; coverage varies, so do not
-assume every component has an approved specification.
+tests. Preserve unrelated staged, unstaged and untracked work. Standing Specs for
+this code live in
+[`IoTS-specifications`](https://github.com/entgra-ai/IoTS-specifications)
+(`git@github.com:entgra-ai/IoTS-specifications.git`; for example
+`system/modules/device-mgt-core/`); do not recreate in-repo `Specs/` mirrors here.
 
-- [Application Management specs](components/application-mgt/specs/README.md)
-- [Realtime Notification Management specs](components/realtime-notification-mgt/Specs/README.md)
 - [OSGi component constitution](docs/constitutions/OSGI_COMPONENT_CONSTITUTION.md)
 - [CXF webapp constitution](docs/constitutions/CXF_WEBAPP_CONSTITUTION.md)
 
-Read applicable constitutions and component qualifications. If examples, specs
+Read applicable constitutions and component qualifications. If standing Specs
 and implementation disagree, report the discrepancy rather than silently choosing
 new product behavior. Existing code is evidence, not proof of intended behavior.
 
@@ -32,8 +32,10 @@ new product behavior. Existing code is evidence, not proof of intended behavior.
 1. Identify affected capabilities, requirements, callers and compatibility boundaries.
 2. Separate approved intent, source-observed behavior, proposals and unknowns.
    Record missing requirements or decisions; do not invent approval.
-3. For behavioral changes, update relevant specs and acceptance criteria together
-   with authorized implementation work. Preserve stable requirement IDs.
+3. For behavioral changes, update the matching standing Specs in
+   [`IoTS-specifications`](https://github.com/entgra-ai/IoTS-specifications)
+   (`git@github.com:entgra-ai/IoTS-specifications.git`) together with authorized
+   implementation work. Preserve stable requirement IDs.
 4. For bugs, distinguish reproduction from hypothesis; add focused regression
    coverage when implementation/testing is in scope. Otherwise record the test gap.
 5. Review tenant isolation, authorization, connection ownership, failure cleanup,

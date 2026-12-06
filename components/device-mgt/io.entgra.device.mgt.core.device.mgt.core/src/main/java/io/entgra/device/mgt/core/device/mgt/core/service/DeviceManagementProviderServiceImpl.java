@@ -1812,7 +1812,8 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
             if (devicesForRoles != null) {
                 count = devicesForRoles.size();
                 if (requireDeviceInfo) {
-                    paginationResult.setData(populateAllDeviceInfo(devicesForRoles));
+                    paginationResult.setData(populateAllDeviceInfo(devicesForRoles, request.isRequireApplications(),
+                            request.isRequireFeatures()));
                 }
             }
         } else {
@@ -1841,7 +1842,8 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
                 DeviceManagementDAOFactory.closeConnection();
             }
             if (requireDeviceInfo && !allDevices.isEmpty()) {
-                paginationResult.setData(populateAllDeviceInfo(allDevices));
+                paginationResult.setData(populateAllDeviceInfo(allDevices, request.isRequireApplications(),
+                        request.isRequireFeatures()));
             } else {
                 paginationResult.setData(allDevices);
             }
@@ -3447,7 +3449,8 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
         }
 
         if (requireDeviceInfo) {
-            result.setData(this.populateAllDeviceInfo(userDevices));
+            result.setData(this.populateAllDeviceInfo(userDevices, request.isRequireApplications(),
+                    request.isRequireFeatures()));
         } else {
             result.setData(userDevices);
         }
@@ -4487,17 +4490,27 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
     }
 
     /**
-     * Enrich a paginated device list with device-info (and plugin properties) for table views.
-     * Does not load installed applications or features — those are large, fetched on demand
-     * for single-device views, and are not used by the All Devices table.
+     * List enrichment for callers that do not pass catalogue flags (for example firmware-filtered
+     * lists). Loads device-info and plugin properties only; applications and features stay skipped,
+     * matching pre-#19763 merge-target behaviour for these paths.
+     * GET /devices and GET /user-devices must call
+     * {@link #populateAllDeviceInfo(List, boolean, boolean)} with the request flags instead.
      */
     private List<Device> populateAllDeviceInfo(List<Device> allDevices) throws DeviceManagementException {
+        return populateAllDeviceInfo(allDevices, false, false);
+    }
+
+    private List<Device> populateAllDeviceInfo(List<Device> allDevices, boolean requireApplications,
+                                             boolean requireFeatures) throws DeviceManagementException {
         if (log.isDebugEnabled()) {
-            log.debug("Get listing device info of devices, num of devices: " + allDevices.size());
+            log.debug("Get all device info of devices, num of devices: " + allDevices.size());
         }
         List<Device> devices = new ArrayList<>();
         for (Device device : allDevices) {
             device.setDeviceInfo(this.getDeviceInfo(device));
+            if (requireApplications) {
+                device.setApplications(this.getInstalledApplications(device));
+            }
             DeviceManager deviceManager = this.getDeviceManager(device.getType());
             if (deviceManager == null) {
                 if (log.isDebugEnabled()) {
@@ -4510,6 +4523,9 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
             Device dmsDevice =
                     deviceManager.getDevice(new DeviceIdentifier(device.getDeviceIdentifier(), device.getType()));
             if (dmsDevice != null) {
+                if (requireFeatures) {
+                    device.setFeatures(dmsDevice.getFeatures());
+                }
                 device.setProperties(dmsDevice.getProperties());
             }
             devices.add(device);
@@ -6289,7 +6305,8 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
         }
 
         if (requireDeviceInfo && devicesNotInGroup != null && !devicesNotInGroup.isEmpty()) {
-            paginationResult.setData(populateAllDeviceInfo(devicesNotInGroup));
+            paginationResult.setData(populateAllDeviceInfo(devicesNotInGroup, request.isRequireApplications(),
+                    request.isRequireFeatures()));
         } else {
             paginationResult.setData(devicesNotInGroup);
         }
@@ -6345,7 +6362,8 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
 
         if (devicesNotInTag != null && !devicesNotInTag.isEmpty()) {
             if (requireDeviceInfo) {
-                paginationResult.setData(populateAllDeviceInfo(devicesNotInTag));
+                paginationResult.setData(populateAllDeviceInfo(devicesNotInTag, request.isRequireApplications(),
+                        request.isRequireFeatures()));
             } else {
                 paginationResult.setData(devicesNotInTag);
             }

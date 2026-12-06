@@ -51,6 +51,7 @@ import javax.validation.Valid;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 import javax.ws.rs.Consumes;
+import javax.ws.rs.DefaultValue;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.GET;
 import javax.ws.rs.HeaderParam;
@@ -360,7 +361,23 @@ public interface DeviceManagementService {
                     required = false,
                     defaultValue = "5")
             @QueryParam("limit")
-                    int limit);
+                    int limit,
+            @ApiParam(
+                    name = "requireApplications",
+                    defaultValue = "true",
+                    value = "Include installed applications when requireDeviceInfo is true.",
+                    required = false)
+            @QueryParam("requireApplications")
+            @DefaultValue("true")
+                    boolean requireApplications,
+            @ApiParam(
+                    name = "requireFeatures",
+                    defaultValue = "true",
+                    value = "Include device-type features when requireDeviceInfo is true.",
+                    required = false)
+            @QueryParam("requireFeatures")
+            @DefaultValue("true")
+                    boolean requireFeatures);
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
@@ -434,7 +451,23 @@ public interface DeviceManagementService {
                     required = false,
                     defaultValue = "5")
             @QueryParam("limit")
-                    int limit);
+                    int limit,
+            @ApiParam(
+                    name = "requireApplications",
+                    defaultValue = "true",
+                    value = "Include installed applications when requireDeviceInfo is true.",
+                    required = false)
+            @QueryParam("requireApplications")
+            @DefaultValue("true")
+                    boolean requireApplications,
+            @ApiParam(
+                    name = "requireFeatures",
+                    defaultValue = "true",
+                    value = "Include device-type features when requireDeviceInfo is true.",
+                    required = false)
+            @QueryParam("requireFeatures")
+            @DefaultValue("true")
+                    boolean requireFeatures);
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
