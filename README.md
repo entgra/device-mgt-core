@@ -20,12 +20,10 @@ depend on other repositories.
 ## Development guidance
 
 Builds and tests use JDK 11. Follow [AGENTS.md](AGENTS.md) for repository guidance
-and verification commands. Component specifications live under
-`components/<component>/Specs/` where available:
-
-- [Application Management](components/application-mgt/specs/README.md)
-- [Device Management](components/device-mgt/Specs/README.md)
-- [Realtime Notification Management](components/realtime-notification-mgt/Specs/README.md)
+and verification commands. Standing product and API specifications live in the
+[`IoTS-specifications`](https://github.com/entgra-ai/IoTS-specifications) repository
+(`git@github.com:entgra-ai/IoTS-specifications.git`; for example under
+`system/modules/device-mgt-core/`), not in this tree.
 
 Architecture constraints are described in the
 [OSGi component constitution](docs/constitutions/OSGI_COMPONENT_CONSTITUTION.md)
