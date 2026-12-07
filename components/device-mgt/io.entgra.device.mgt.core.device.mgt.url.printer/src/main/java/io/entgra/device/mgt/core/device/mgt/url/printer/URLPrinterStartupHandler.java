@@ -44,6 +44,7 @@ public class URLPrinterStartupHandler implements ServerStartupObserver {
         try {
             hostName = NetworkUtils.getMgtHostName();
         } catch (Exception ignored) {
+            log.warn("Management hostname lookup failed. Using localhost for the IoT console URL.");
         }
         // HTTPS port
         String mgtConsoleTransport = CarbonUtils.getManagementTransport();
