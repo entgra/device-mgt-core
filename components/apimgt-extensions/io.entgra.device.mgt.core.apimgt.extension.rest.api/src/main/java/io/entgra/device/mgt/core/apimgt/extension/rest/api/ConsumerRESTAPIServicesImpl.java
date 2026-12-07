@@ -32,6 +32,7 @@ import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.BadRequest
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.OAuthClientException;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.UnexpectedResponseException;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.internal.APIManagerServiceDataHolder;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -42,14 +43,17 @@ import org.apache.commons.logging.LogFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
 
     private static final Log log = LogFactory.getLog(ConsumerRESTAPIServicesImpl.class);
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final Gson gson = new Gson();
+    private static final int APPLICATION_PAGE_SIZE = 25;
     private static final String host = System.getProperty(
             "iot.apim.host", System.getProperty(Constants.IOT_CORE_HOST));
     private static final String port = System.getProperty(
@@ -62,12 +66,42 @@ public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
     @Override
     public Application[] getAllApplications(String appName)
             throws APIServicesException, BadRequestException, UnexpectedResponseException {
-        String getAllApplicationsUrl = endPointPrefix + Constants.APPLICATIONS_API + "?query=" + appName;
+        return getApplicationPage(appName, 0);
+    }
 
-        Request.Builder builder = new Request.Builder();
-        builder.url(getAllApplicationsUrl);
-        builder.get();
-        Request request = builder.build();
+    @Override
+    public List<Application> getApplicationsByExactName(String appName)
+            throws APIServicesException, BadRequestException, UnexpectedResponseException {
+        List<Application> matches = new ArrayList<>();
+        int offset = 0;
+        Application[] page;
+        do {
+            page = getApplicationPage(appName, offset);
+            for (Application application : page) {
+                if (Objects.equals(appName, application.getName())) {
+                    matches.add(application);
+                }
+            }
+            offset += page.length;
+        } while (page.length == APPLICATION_PAGE_SIZE);
+        return matches;
+    }
+
+    /**
+     * Read one page from the API Manager application name search.
+     *
+     * @param appName application name used as the search query
+     * @param offset number of search results to skip
+     * @return the unfiltered results on the requested page
+     */
+    private Application[] getApplicationPage(String appName, int offset)
+            throws APIServicesException, BadRequestException, UnexpectedResponseException {
+        HttpUrl url = HttpUrl.get(endPointPrefix + Constants.APPLICATIONS_API).newBuilder()
+                .addQueryParameter("query", String.valueOf(appName))
+                .addQueryParameter("limit", Integer.toString(APPLICATION_PAGE_SIZE))
+                .addQueryParameter("offset", Integer.toString(offset))
+                .build();
+        Request request = new Request.Builder().url(url).get().build();
 
         try {
             OAuthClientResponse response = client.execute(request);

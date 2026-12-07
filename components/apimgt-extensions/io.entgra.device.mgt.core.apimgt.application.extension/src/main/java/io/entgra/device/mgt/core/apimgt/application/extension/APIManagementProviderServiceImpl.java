@@ -149,7 +149,7 @@ public class APIManagementProviderServiceImpl implements APIManagementProviderSe
                 APIApplicationManagerExtensionDataHolder.getInstance().getConsumerRESTAPIServices();
         try {
             List<Application> applications =
-                    Arrays.asList(consumerRESTAPIServices.getAllApplications(apiApplicationProfile.getApplicationName()));
+                    consumerRESTAPIServices.getApplicationsByExactName(apiApplicationProfile.getApplicationName());
 
             if (applications.size() > 1) {
                 String msg = "Found more than one application with the same application name : [ " +

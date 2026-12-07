@@ -36,6 +36,15 @@ public interface ConsumerRESTAPIServices {
     Application[] getAllApplications(String appName)
             throws APIServicesException, BadRequestException, UnexpectedResponseException;
 
+    /**
+     * Find visible applications whose names exactly match the requested name across all result pages.
+     *
+     * @param appName requested application name
+     * @return matching applications in the current API Manager context
+     */
+    List<Application> getApplicationsByExactName(String appName)
+            throws APIServicesException, BadRequestException, UnexpectedResponseException;
+
     Application getDetailsOfAnApplication(String applicationId)
             throws APIServicesException, BadRequestException, UnexpectedResponseException;
 
