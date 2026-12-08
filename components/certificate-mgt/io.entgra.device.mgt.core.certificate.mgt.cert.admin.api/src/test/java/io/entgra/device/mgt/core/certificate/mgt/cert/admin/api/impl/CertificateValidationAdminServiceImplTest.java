@@ -53,6 +53,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
+import java.util.Arrays;
 
 /**
  * Unit tests for the certificate validation operation of {@link CertificateManagementAdminServiceImpl}
@@ -201,7 +202,8 @@ public class CertificateValidationAdminServiceImplTest {
         Assert.assertNull(get.getAnnotation(POST.class));
     }
 
-    @Test(description = "CR-02: the dm:certificate:validate scope is bound to the dedicated validate permission")
+    @Test(description = "CR-02, CR-03: the dm:certificate:validate scope is bound to the dedicated validate permission "
+            + "and, by default, to the device management admin role only (not Internal/devicemgt-user)")
     public void testValidateScopePermission() {
         Scopes scopes = CertificateManagementAdminService.class.getAnnotation(Scopes.class);
         Assert.assertNotNull(scopes);
@@ -213,7 +215,8 @@ public class CertificateValidationAdminServiceImplTest {
         }
         Assert.assertNotNull(validateScope, "Scope dm:certificate:validate is not declared");
         Assert.assertEquals(validateScope.permissions(), new String[]{"/device-mgt/admin/certificates/validate"});
-        Assert.assertEquals(validateScope.roles(), new String[]{"Internal/devicemgt-user"});
+        Assert.assertEquals(validateScope.roles(), new String[]{"Internal/devicemgt-admin"});
+        Assert.assertFalse(Arrays.asList(validateScope.roles()).contains("Internal/devicemgt-user"));
     }
 
     @Test(description = "CV-AC-010: verify/{type} keeps its responses and does not use the validation operation")
