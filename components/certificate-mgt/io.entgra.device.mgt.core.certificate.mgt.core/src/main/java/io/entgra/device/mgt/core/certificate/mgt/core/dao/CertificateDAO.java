@@ -109,7 +109,8 @@ public interface CertificateDAO {
      * other read operations, this lookup is not limited to the tenant of the caller.
      *
      * @param serials serial number values to look for (for example the decimal and hexadecimal forms of a serial).
-     * @return matching entries carrying the stored serial number, tenant id and username; empty when none match.
+     * @return matching entries carrying the stored serial number, tenant id, username and serialized certificate
+     *         bytes (not deserialized); empty when none match.
      * @throws CertificateManagementDAOException if the lookup fails.
      */
     List<CertificateResponse> findBySerialAcrossTenants(List<String> serials) throws CertificateManagementDAOException;

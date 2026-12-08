@@ -35,6 +35,7 @@ import io.entgra.device.mgt.core.certificate.mgt.core.exception.TransactionManag
 import io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateGenerator;
 import io.entgra.device.mgt.core.certificate.mgt.core.impl.KeyStoreReader;
 import io.entgra.device.mgt.core.certificate.mgt.core.internal.CertificateManagementDataHolder;
+import io.entgra.device.mgt.core.certificate.mgt.core.util.Serializer;
 
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.Metadata;
@@ -46,10 +47,14 @@ import org.wso2.carbon.user.api.UserStoreException;
 import org.wso2.carbon.user.core.service.RealmService;
 
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -311,7 +316,8 @@ public class CertificateManagementServiceImpl implements CertificateManagementSe
             CertificateManagementDAOFactory.closeConnection();
         }
 
-        if (matches == null || matches.isEmpty()) {
+        matches = filterByFingerprint(matches, sha256Fingerprint(certificate));
+        if (matches.isEmpty()) {
             return CertificateValidationResult.invalid(CertificateValidationResult.Reason.NOT_REGISTERED);
         }
         CertificateResponse owner = matches.get(0);
@@ -327,6 +333,79 @@ public class CertificateManagementServiceImpl implements CertificateManagementSe
         }
         int tenantId = owner.getTenantId();
         return CertificateValidationResult.valid(tenantId, resolveTenantDomain(tenantId), owner.getUsername());
+    }
+
+    /**
+     * Computes the SHA-256 fingerprint of a certificate over its DER encoding (ticket 21215, CV-FR-008).
+     *
+     * @param certificate certificate to fingerprint
+     * @return the SHA-256 digest of the encoded certificate
+     * @throws CertificateManagementException if the certificate cannot be encoded or SHA-256 is not available
+     */
+    private byte[] sha256Fingerprint(X509Certificate certificate) throws CertificateManagementException {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded());
+        } catch (CertificateEncodingException e) {
+            String msg = "Error occurred while encoding the certificate with serial " + certificate.getSerialNumber()
+                    + " to compute its fingerprint";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        } catch (NoSuchAlgorithmException e) {
+            String msg = "SHA-256 is not available to compute the certificate fingerprint";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        }
+    }
+
+    /**
+     * Keeps only the stored certificate entries whose certificate has the given SHA-256 fingerprint (ticket 21215,
+     * CV-FR-008). Entries with no stored certificate, bytes that cannot be deserialized, or content that is not an
+     * X.509 certificate are skipped and logged with their serial number and tenant id only.
+     *
+     * @param candidates  stored entries found by serial number
+     * @param fingerprint SHA-256 fingerprint of the presented certificate
+     * @return the entries whose stored certificate matches the presented one; empty when none match
+     * @throws CertificateManagementException if SHA-256 is not available
+     */
+    private List<CertificateResponse> filterByFingerprint(List<CertificateResponse> candidates, byte[] fingerprint)
+            throws CertificateManagementException {
+        List<CertificateResponse> kept = new ArrayList<>();
+        if (candidates == null) {
+            return kept;
+        }
+        for (CertificateResponse candidate : candidates) {
+            byte[] bytes = candidate.getCertificate();
+            Object stored = null;
+            if (bytes != null) {
+                try {
+                    stored = Serializer.deserialize(bytes);
+                } catch (IOException | ClassNotFoundException e) {
+                    stored = null;
+                }
+            }
+            if (!(stored instanceof X509Certificate)) {
+                log.warn("Skipping stored certificate with serial " + candidate.getSerialNumber() + " in tenant "
+                        + candidate.getTenantId() + " during validation: no readable X.509 certificate is stored");
+                continue;
+            }
+            byte[] storedFingerprint;
+            try {
+                storedFingerprint = MessageDigest.getInstance("SHA-256")
+                        .digest(((X509Certificate) stored).getEncoded());
+            } catch (CertificateEncodingException e) {
+                log.warn("Skipping stored certificate with serial " + candidate.getSerialNumber() + " in tenant "
+                        + candidate.getTenantId() + " during validation: the stored certificate cannot be encoded");
+                continue;
+            } catch (NoSuchAlgorithmException e) {
+                String msg = "SHA-256 is not available to compute the certificate fingerprint";
+                log.error(msg, e);
+                throw new CertificateManagementException(msg, e);
+            }
+            if (MessageDigest.isEqual(fingerprint, storedFingerprint)) {
+                kept.add(candidate);
+            }
+        }
+        return kept;
     }
 
     /**

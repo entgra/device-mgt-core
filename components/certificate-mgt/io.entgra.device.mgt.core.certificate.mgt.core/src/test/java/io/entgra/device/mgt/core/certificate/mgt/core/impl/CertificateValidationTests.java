@@ -28,8 +28,12 @@ import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationR
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
 import io.entgra.device.mgt.core.certificate.mgt.core.internal.CertificateManagementDataHolder;
 import io.entgra.device.mgt.core.certificate.mgt.core.service.CertificateManagementServiceImpl;
-import io.entgra.device.mgt.core.certificate.mgt.core.util.DummyCertificate;
+import io.entgra.device.mgt.core.certificate.mgt.core.util.Serializer;
 import io.entgra.device.mgt.core.certificate.mgt.core.util.TestUtils;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.mockito.Mockito;
 import org.testng.Assert;
 import org.testng.annotations.AfterClass;
@@ -42,6 +46,9 @@ import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.tenant.TenantManager;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.cert.X509Certificate;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -53,8 +60,10 @@ import java.util.Locale;
 
 /**
  * Tests for the tenant-free certificate lookup and the certificate validation operation (ticket 21215,
- * CV-AC-001 to CV-AC-007, CV-AC-011, CV-AC-012). Rows are written straight into the H2 DM_DEVICE_CERTIFICATE table so that the tenant
- * and username of each row can be chosen. The realm service is mocked so that the tenant domain lookup (CR-01,
+ * CV-AC-001 to CV-AC-007, CV-AC-011 to CV-AC-013). Rows are written straight into the H2 DM_DEVICE_CERTIFICATE table
+ * so that the tenant and username of each row can be chosen. Each row stores a real self-signed certificate,
+ * serialized as production does, because a result is valid only when the stored certificate has the same SHA-256
+ * fingerprint as the presented one (RV-01, CV-FR-008). The realm service is mocked so that the tenant domain lookup (CR-01,
  * CV-FR-007) can be controlled; the data holder's previous realm service is restored after the class.
  */
 public class CertificateValidationTests extends BaseDeviceManagementCertificateTest {
@@ -107,7 +116,20 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         }
     }
 
-    private void insertRow(String serialNumber, int tenantId, String username) throws Exception {
+    /**
+     * Stores a certificate entry with the given certificate serialized into the CERTIFICATE column, as production
+     * stores it.
+     */
+    private void insertRow(String serialNumber, X509Certificate certificate, int tenantId, String username)
+            throws Exception {
+        insertRawRow(serialNumber, Serializer.serialize(certificate), tenantId, username);
+    }
+
+    /**
+     * Stores a certificate entry with the given bytes in the CERTIFICATE column, which may be null or unreadable.
+     */
+    private void insertRawRow(String serialNumber, byte[] certificateBytes, int tenantId, String username)
+            throws Exception {
         Connection conn = null;
         PreparedStatement stmt = null;
         try {
@@ -115,7 +137,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
             stmt = conn.prepareStatement("INSERT INTO DM_DEVICE_CERTIFICATE "
                     + "(SERIAL_NUMBER, CERTIFICATE, TENANT_ID, USERNAME, DEVICE_IDENTIFIER) VALUES (?, ?, ?, ?, ?)");
             stmt.setString(1, serialNumber);
-            stmt.setBytes(2, null);
+            stmt.setBytes(2, certificateBytes);
             stmt.setInt(3, tenantId);
             stmt.setString(4, username);
             stmt.setString(5, "cv-test");
@@ -138,26 +160,37 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         }
     }
 
-    private static X509Certificate certificate(final BigInteger serial, final Date notAfter) {
-        return new DummyCertificate() {
-            @Override
-            public BigInteger getSerialNumber() {
-                return serial;
-            }
-
-            @Override
-            public Date getNotAfter() {
-                return notAfter;
-            }
-        };
+    /**
+     * Builds a self-signed certificate with its own key pair, so that two certificates with one serial have
+     * different fingerprints.
+     */
+    private static X509Certificate certificate(BigInteger serial, Date notAfter) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        KeyPair keyPair = generator.generateKeyPair();
+        X500Name name = new X500Name("CN=cv-test-" + serial);
+        Date notBefore = new Date(notAfter.getTime() - 30 * DAY);
+        JcaX509v3CertificateBuilder builder =
+                new JcaX509v3CertificateBuilder(name, serial, notBefore, notAfter, name, keyPair.getPublic());
+        return new JcaX509CertificateConverter().getCertificate(
+                builder.build(new JcaContentSignerBuilder("SHA256withECDSA").build(keyPair.getPrivate())));
     }
 
-    private static X509Certificate current(BigInteger serial) {
+    private static X509Certificate current(BigInteger serial) throws Exception {
         return certificate(serial, new Date(System.currentTimeMillis() + DAY));
     }
 
-    private static X509Certificate expired(BigInteger serial) {
+    private static X509Certificate expired(BigInteger serial) throws Exception {
         return certificate(serial, new Date(System.currentTimeMillis() - DAY));
+    }
+
+    /**
+     * Stores a current certificate with the given serial for one owner and returns it.
+     */
+    private X509Certificate registerCurrent(String serial, int tenantId, String username) throws Exception {
+        X509Certificate certificate = current(new BigInteger(serial));
+        insertRow(serial, certificate, tenantId, username);
+        return certificate;
     }
 
     private List<CertificateResponse> findAcrossTenants(List<String> serials) throws Exception {
@@ -170,12 +203,13 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         }
     }
 
-    @Test(description = "DAO: the tenant-free lookup returns serial, tenant id and username of rows in every tenant, "
-            + "matching hex values in any case and ignoring other serials")
+    @Test(description = "DAO: the tenant-free lookup returns serial, tenant id, username and stored certificate bytes "
+            + "of rows in every tenant, matching hex values in any case and ignoring other serials")
     public void testFindBySerialAcrossTenants() throws Exception {
-        insertRow("11111111111111111", -1234, "admin");
-        insertRow("ABCDEF0123", 5, "tenant5user");
-        insertRow("22222222222222222", 7, "other");
+        X509Certificate first = registerCurrent("11111111111111111", -1234, "admin");
+        X509Certificate second = current(new BigInteger("ABCDEF0123", 16));
+        insertRow("ABCDEF0123", second, 5, "tenant5user");
+        registerCurrent("22222222222222222", 7, "other");
 
         List<CertificateResponse> rows = findAcrossTenants(Arrays.asList("11111111111111111", "abcdef0123"));
         Assert.assertEquals(rows.size(), 2);
@@ -183,10 +217,12 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
             if ("11111111111111111".equals(row.getSerialNumber())) {
                 Assert.assertEquals(row.getTenantId(), -1234);
                 Assert.assertEquals(row.getUsername(), "admin");
+                Assert.assertEquals(row.getCertificate(), Serializer.serialize(first));
             } else {
                 Assert.assertEquals(row.getSerialNumber(), "ABCDEF0123");
                 Assert.assertEquals(row.getTenantId(), 5);
                 Assert.assertEquals(row.getUsername(), "tenant5user");
+                Assert.assertEquals(row.getCertificate(), Serializer.serialize(second));
             }
         }
         Assert.assertTrue(findAcrossTenants(Collections.singletonList("33333333333333333")).isEmpty());
@@ -195,8 +231,8 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
 
     @Test(description = "CV-AC-001: a registered decimal serial that has not expired is valid with tenant and user")
     public void testValidDecimalSerial() throws Exception {
-        insertRow(SPEC_SERIAL, -1234, "admin");
-        CertificateValidationResult result = managementService.validateCertificate(current(new BigInteger(SPEC_SERIAL)));
+        X509Certificate certificate = registerCurrent(SPEC_SERIAL, -1234, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertNull(result.getReason());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(-1234));
@@ -204,18 +240,19 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertEquals(result.getUsername(), "admin");
     }
 
-    @Test(description = "CV-AC-002: a stored hex serial matches in lower and upper case")
+    @Test(description = "CV-AC-002: a stored hex serial matches in lower and upper case when the certificate matches")
     public void testHexSerial() throws Exception {
         BigInteger serial = new BigInteger("6be4a1f03c2d", 16);
-        insertRow(serial.toString(16).toLowerCase(Locale.ROOT), -1234, "admin");
-        CertificateValidationResult result = managementService.validateCertificate(current(serial));
+        X509Certificate certificate = current(serial);
+        insertRow(serial.toString(16).toLowerCase(Locale.ROOT), certificate, -1234, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(-1234));
         Assert.assertEquals(result.getUsername(), "admin");
 
         cleanup();
-        insertRow(serial.toString(16).toUpperCase(Locale.ROOT), 5, "tenant5user");
-        result = managementService.validateCertificate(current(serial));
+        insertRow(serial.toString(16).toUpperCase(Locale.ROOT), certificate, 5, "tenant5user");
+        result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
         Assert.assertEquals(result.getUsername(), "tenant5user");
@@ -225,9 +262,8 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
             + "tenant, with that tenant's domain")
     public void testOtherTenant() throws Exception {
         // The caller's tenant is the super tenant (-1234), set up by BaseDeviceManagementCertificateTest.
-        insertRow("44444444444444444", 5, "tenant5user");
-        CertificateValidationResult result =
-                managementService.validateCertificate(current(new BigInteger("44444444444444444")));
+        X509Certificate certificate = registerCurrent("44444444444444444", 5, "tenant5user");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
         Assert.assertEquals(result.getTenantDomain(), TENANT5_DOMAIN);
@@ -236,7 +272,7 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
 
     @Test(description = "CV-AC-004: a serial with no row in any tenant is NOT_REGISTERED")
     public void testNotRegistered() throws Exception {
-        insertRow("55555555555555555", -1234, "admin");
+        registerCurrent("55555555555555555", -1234, "admin");
         CertificateValidationResult result =
                 managementService.validateCertificate(current(new BigInteger("55555555555555556")));
         Assert.assertFalse(result.isValid());
@@ -248,9 +284,9 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
 
     @Test(description = "CV-AC-005: a registered certificate whose notAfter is in the past is EXPIRED")
     public void testExpired() throws Exception {
-        insertRow("66666666666666666", -1234, "admin");
-        CertificateValidationResult result =
-                managementService.validateCertificate(expired(new BigInteger("66666666666666666")));
+        X509Certificate certificate = expired(new BigInteger("66666666666666666"));
+        insertRow("66666666666666666", certificate, -1234, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.EXPIRED);
         Assert.assertNull(result.getTenantId());
@@ -258,42 +294,92 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertNull(result.getUsername());
     }
 
-    @Test(description = "CV-AC-006: the same serial in two tenants is AMBIGUOUS")
+    @Test(description = "CV-AC-006: the same certificate stored in two tenants is AMBIGUOUS")
     public void testAmbiguousTenants() throws Exception {
-        insertRow("77777777777777777", -1234, "admin");
-        insertRow("77777777777777777", 5, "admin");
-        CertificateValidationResult result =
-                managementService.validateCertificate(current(new BigInteger("77777777777777777")));
+        X509Certificate certificate = registerCurrent("77777777777777777", -1234, "admin");
+        insertRow("77777777777777777", certificate, 5, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
     }
 
-    @Test(description = "CV-AC-006: the same serial in one tenant with two usernames is AMBIGUOUS")
+    @Test(description = "CV-AC-006: the same certificate in one tenant with two usernames is AMBIGUOUS")
     public void testAmbiguousUsers() throws Exception {
-        insertRow("88888888888888888", -1234, "admin");
-        insertRow("88888888888888888", -1234, "alice");
-        CertificateValidationResult result =
-                managementService.validateCertificate(current(new BigInteger("88888888888888888")));
+        X509Certificate certificate = registerCurrent("88888888888888888", -1234, "admin");
+        insertRow("88888888888888888", certificate, -1234, "alice");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
     }
 
-    @Test(description = "CV-AC-006: a decimal row and a hex row of one serial in different tenants is AMBIGUOUS")
+    @Test(description = "CV-AC-006: the same certificate stored as a decimal row and a hex row in different tenants "
+            + "is AMBIGUOUS")
     public void testAmbiguousDecimalAndHex() throws Exception {
         BigInteger serial = new BigInteger("99999999999999999");
-        insertRow(serial.toString(), -1234, "admin");
-        insertRow(serial.toString(16), 5, "admin");
-        CertificateValidationResult result = managementService.validateCertificate(current(serial));
+        X509Certificate certificate = current(serial);
+        insertRow(serial.toString(), certificate, -1234, "admin");
+        insertRow(serial.toString(16), certificate, 5, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
     }
 
-    @Test(description = "CV-AC-006: two identical rows (same tenant and username) stay valid")
+    @Test(description = "CV-AC-006: two identical rows (same certificate, tenant and username) stay valid")
     public void testIdenticalDuplicatesStayValid() throws Exception {
-        insertRow("12121212121212121", 5, "tenant5user");
-        insertRow("12121212121212121", 5, "tenant5user");
-        CertificateValidationResult result =
-                managementService.validateCertificate(current(new BigInteger("12121212121212121")));
+        X509Certificate certificate = registerCurrent("12121212121212121", 5, "tenant5user");
+        insertRow("12121212121212121", certificate, 5, "tenant5user");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
+        Assert.assertTrue(result.isValid());
+        Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
+        Assert.assertEquals(result.getUsername(), "tenant5user");
+    }
+
+    @Test(description = "CV-AC-013 / Q9: a different certificate that reuses a stored serial is NOT_REGISTERED")
+    public void testDifferentCertificateWithStoredSerial() throws Exception {
+        String serial = "24242424242424242";
+        registerCurrent(serial, -1234, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(current(new BigInteger(serial)));
+        Assert.assertFalse(result.isValid());
+        Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
+        Assert.assertNull(result.getTenantId());
+        Assert.assertNull(result.getTenantDomain());
+        Assert.assertNull(result.getUsername());
+        Mockito.verify(tenantManager, Mockito.never()).getDomain(Mockito.anyInt());
+    }
+
+    @Test(description = "CV-AC-013: certificates A (tenant -1234) and B (tenant 5) with one serial are each valid "
+            + "for their own owner")
+    public void testSharedSerialDifferentCertificates() throws Exception {
+        String serial = "25252525252525252";
+        X509Certificate certificateA = registerCurrent(serial, -1234, "admin");
+        X509Certificate certificateB = registerCurrent(serial, 5, "tenant5user");
+
+        CertificateValidationResult result = managementService.validateCertificate(certificateA);
+        Assert.assertTrue(result.isValid());
+        Assert.assertEquals(result.getTenantId(), Integer.valueOf(-1234));
+        Assert.assertEquals(result.getTenantDomain(), SUPER_TENANT_DOMAIN);
+        Assert.assertEquals(result.getUsername(), "admin");
+
+        result = managementService.validateCertificate(certificateB);
+        Assert.assertTrue(result.isValid());
+        Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
+        Assert.assertEquals(result.getTenantDomain(), TENANT5_DOMAIN);
+        Assert.assertEquals(result.getUsername(), "tenant5user");
+    }
+
+    @Test(description = "CV-FR-008: rows with a null, corrupt or non-certificate CERTIFICATE value are ignored")
+    public void testUnreadableStoredCertificatesIgnored() throws Exception {
+        String serial = "26262626262626262";
+        X509Certificate certificate = current(new BigInteger(serial));
+        insertRawRow(serial, null, -1234, "admin");
+        insertRawRow(serial, "not a serialized certificate".getBytes(StandardCharsets.UTF_8), 7, "other");
+        insertRawRow(serial, Serializer.serialize("a string, not a certificate"), 8, "another");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
+        Assert.assertFalse(result.isValid());
+        Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
+
+        insertRow(serial, certificate, 5, "tenant5user");
+        result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantId(), Integer.valueOf(5));
         Assert.assertEquals(result.getUsername(), "tenant5user");
@@ -301,10 +387,10 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
 
     @Test(description = "CV-FR-005 order: an expired certificate with ambiguous rows is reported AMBIGUOUS")
     public void testAmbiguousCheckedBeforeExpiry() throws Exception {
-        insertRow("13131313131313131", -1234, "admin");
-        insertRow("13131313131313131", 5, "admin");
-        CertificateValidationResult result =
-                managementService.validateCertificate(expired(new BigInteger("13131313131313131")));
+        X509Certificate certificate = expired(new BigInteger("13131313131313131"));
+        insertRow("13131313131313131", certificate, -1234, "admin");
+        insertRow("13131313131313131", certificate, 5, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
     }
 
@@ -319,27 +405,27 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
             + "the certificate cache still holds it")
     public void testDeletedCertificateNotServedFromCache() throws Exception {
         String serial = "15151515151515151";
-        insertRow(serial, -1234, "admin");
-        Assert.assertTrue(managementService.validateCertificate(current(new BigInteger(serial))).isValid());
+        X509Certificate certificate = registerCurrent(serial, -1234, "admin");
+        Assert.assertTrue(managementService.validateCertificate(certificate).isValid());
 
         CertificateResponse cached = new CertificateResponse();
         cached.setSerialNumber(serial);
         cached.setTenantId(-1234);
         cached.setUsername("admin");
+        cached.setCertificate(Serializer.serialize(certificate));
         CertificateCacheManagerImpl.getInstance().addCertificateBySerial(serial, cached);
         Assert.assertNotNull(CertificateCacheManagerImpl.getInstance().getCertificateBySerial(serial));
 
         deleteRows(serial);
-        CertificateValidationResult result = managementService.validateCertificate(current(new BigInteger(serial)));
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertFalse(result.isValid());
         Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
     }
 
     @Test(description = "CR-01 / CV-FR-007: the super tenant resolves to carbon.super and the lookup is made once")
     public void testSuperTenantDomain() throws Exception {
-        insertRow("16161616161616161", -1234, "admin");
-        CertificateValidationResult result =
-                managementService.validateCertificate(current(new BigInteger("16161616161616161")));
+        X509Certificate certificate = registerCurrent("16161616161616161", -1234, "admin");
+        CertificateValidationResult result = managementService.validateCertificate(certificate);
         Assert.assertTrue(result.isValid());
         Assert.assertEquals(result.getTenantDomain(), SUPER_TENANT_DOMAIN);
         Mockito.verify(tenantManager, Mockito.times(1)).getDomain(-1234);
@@ -347,30 +433,30 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
 
     @Test(description = "CV-AC-011: a tenant manager failure fails the validation")
     public void testTenantDomainLookupThrows() throws Exception {
-        insertRow("17171717171717171", 5, "tenant5user");
+        X509Certificate certificate = registerCurrent("17171717171717171", 5, "tenant5user");
         Mockito.doThrow(new UserStoreException("user store down")).when(tenantManager).getDomain(5);
-        assertValidationFails(new BigInteger("17171717171717171"));
+        assertValidationFails(certificate);
     }
 
     @Test(description = "CV-AC-011: a null tenant domain fails the validation")
     public void testTenantDomainNull() throws Exception {
-        insertRow("18181818181818181", 5, "tenant5user");
+        X509Certificate certificate = registerCurrent("18181818181818181", 5, "tenant5user");
         Mockito.doReturn(null).when(tenantManager).getDomain(5);
-        assertValidationFails(new BigInteger("18181818181818181"));
+        assertValidationFails(certificate);
     }
 
     @Test(description = "CV-AC-011: an empty tenant domain fails the validation")
     public void testTenantDomainEmpty() throws Exception {
-        insertRow("19191919191919191", 5, "tenant5user");
+        X509Certificate certificate = registerCurrent("19191919191919191", 5, "tenant5user");
         Mockito.doReturn("").when(tenantManager).getDomain(5);
-        assertValidationFails(new BigInteger("19191919191919191"));
+        assertValidationFails(certificate);
     }
 
     @Test(description = "CV-FR-007: a missing realm service fails the validation")
     public void testRealmServiceMissing() throws Exception {
-        insertRow("20202020202020202", -1234, "admin");
+        X509Certificate certificate = registerCurrent("20202020202020202", -1234, "admin");
         CertificateManagementDataHolder.getInstance().setRealmService(null);
-        assertValidationFails(new BigInteger("20202020202020202"));
+        assertValidationFails(certificate);
     }
 
     @Test(description = "CV-AC-012: the tenant manager is not called for NOT_REGISTERED, AMBIGUOUS or EXPIRED")
@@ -380,23 +466,24 @@ public class CertificateValidationTests extends BaseDeviceManagementCertificateT
         Assert.assertEquals(result.getReason(), Reason.NOT_REGISTERED);
         Assert.assertNull(result.getTenantDomain());
 
-        insertRow("22222222222222223", -1234, "admin");
-        insertRow("22222222222222223", 5, "admin");
-        result = managementService.validateCertificate(current(new BigInteger("22222222222222223")));
+        X509Certificate ambiguous = registerCurrent("22222222222222223", -1234, "admin");
+        insertRow("22222222222222223", ambiguous, 5, "admin");
+        result = managementService.validateCertificate(ambiguous);
         Assert.assertEquals(result.getReason(), Reason.AMBIGUOUS);
         Assert.assertNull(result.getTenantDomain());
 
-        insertRow("23232323232323232", 5, "tenant5user");
-        result = managementService.validateCertificate(expired(new BigInteger("23232323232323232")));
+        X509Certificate expiredCertificate = expired(new BigInteger("23232323232323232"));
+        insertRow("23232323232323232", expiredCertificate, 5, "tenant5user");
+        result = managementService.validateCertificate(expiredCertificate);
         Assert.assertEquals(result.getReason(), Reason.EXPIRED);
         Assert.assertNull(result.getTenantDomain());
 
         Mockito.verify(tenantManager, Mockito.never()).getDomain(Mockito.anyInt());
     }
 
-    private void assertValidationFails(BigInteger serial) {
+    private void assertValidationFails(X509Certificate certificate) {
         try {
-            managementService.validateCertificate(current(serial));
+            managementService.validateCertificate(certificate);
             Assert.fail("Expected a CertificateManagementException when the tenant domain cannot be resolved");
         } catch (CertificateManagementException e) {
             // expected: CV-FR-007 hard error, mapped to 500 by the admin API

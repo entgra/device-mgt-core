@@ -298,7 +298,7 @@ public abstract class AbstractCertificateDAOImpl implements CertificateDAO{
         }
         PreparedStatement stmt = null;
         ResultSet resultSet = null;
-        StringBuilder sql = new StringBuilder("SELECT SERIAL_NUMBER, TENANT_ID, USERNAME FROM DM_DEVICE_CERTIFICATE "
+        StringBuilder sql = new StringBuilder("SELECT SERIAL_NUMBER, TENANT_ID, USERNAME, CERTIFICATE FROM DM_DEVICE_CERTIFICATE "
                 + "WHERE UPPER(SERIAL_NUMBER) IN (");
         for (int i = 0; i < serials.size(); i++) {
             sql.append(i == 0 ? "?" : ", ?");
@@ -317,6 +317,7 @@ public abstract class AbstractCertificateDAOImpl implements CertificateDAO{
                 certificateResponse.setSerialNumber(resultSet.getString("SERIAL_NUMBER"));
                 certificateResponse.setTenantId(resultSet.getInt("TENANT_ID"));
                 certificateResponse.setUsername(resultSet.getString("USERNAME"));
+                certificateResponse.setCertificate(resultSet.getBytes("CERTIFICATE"));
                 certificates.add(certificateResponse);
             }
         } catch (SQLException e) {
