@@ -101,7 +101,7 @@ import javax.ws.rs.core.Response;
                 description = "Validate a certificate and get the tenant and username of its owner",
                 key = "dm:certificate:validate",
                 roles = {"Internal/devicemgt-user"},
-                permissions = {"/login"}
+                permissions = {"/device-mgt/admin/certificates/validate"}
         )
 }
 )
