@@ -58,10 +58,24 @@ public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
             "iot.apim.host", System.getProperty(Constants.IOT_CORE_HOST));
     private static final String port = System.getProperty(
             "iot.apim.https.port", System.getProperty(Constants.IOT_CORE_HTTPS_PORT));
-    private static final String endPointPrefix = Constants.HTTPS_PROTOCOL + Constants.SCHEME_SEPARATOR + host
-            + Constants.COLON + port;
-    private static final IOAuthClientService client =
-            APIManagerServiceDataHolder.getInstance().getIoAuthClientService();
+    private final IOAuthClientService client;
+    private final String endPointPrefix;
+
+    public ConsumerRESTAPIServicesImpl() {
+        this(APIManagerServiceDataHolder.getInstance().getIoAuthClientService(),
+                Constants.HTTPS_PROTOCOL + Constants.SCHEME_SEPARATOR + host + Constants.COLON + port);
+    }
+
+    /**
+     * Construct the REST client with the OAuth service and API Manager base URL.
+     *
+     * @param client OAuth client used for API Manager requests
+     * @param endPointPrefix API Manager base URL
+     */
+    ConsumerRESTAPIServicesImpl(IOAuthClientService client, String endPointPrefix) {
+        this.client = client;
+        this.endPointPrefix = endPointPrefix;
+    }
 
     @Override
     public Application[] getAllApplications(String appName)

@@ -55,17 +55,26 @@ import java.util.concurrent.ConcurrentHashMap;
 public class OAuthClient implements IOAuthClientService {
 
     private static final Log log = LogFactory.getLog(OAuthClient.class);
-    private static final OkHttpClient client = new OkHttpClient(HttpsTrustManagerUtils.getSSLClient().newBuilder());
     private static final Gson gson = new Gson();
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
-    private static final APIManagerConfiguration config =
-            ServiceReferenceHolder.getInstance().getAPIManagerConfigurationService().getAPIManagerConfiguration();
-    private static final String tokenEndpoint = config.getFirstProperty(Constants.TOKE_END_POINT);
-    private static final String dcrEndpoint = config.getFirstProperty(Constants.DCR_END_POINT);
-    private static final Map<String, CacheWrapper> cache = new ConcurrentHashMap<>();
     private static final int MAX_RETRY_ATTEMPT = 2;
 
-    private OAuthClient() {
+    private final OkHttpClient client;
+    private final String tokenEndpoint;
+    private final String dcrEndpoint;
+    private final Map<String, CacheWrapper> cache = new ConcurrentHashMap<>();
+
+    /**
+     * Construct the OAuth client with its transport and identity endpoints.
+     *
+     * @param client HTTP client used for identity and API Manager requests
+     * @param tokenEndpoint OAuth token endpoint
+     * @param dcrEndpoint dynamic client registration endpoint
+     */
+    OAuthClient(OkHttpClient client, String tokenEndpoint, String dcrEndpoint) {
+        this.client = client;
+        this.tokenEndpoint = tokenEndpoint;
+        this.dcrEndpoint = dcrEndpoint;
     }
 
     public static OAuthClient getInstance() {
@@ -426,7 +435,11 @@ public class OAuthClient implements IOAuthClientService {
      * Holder for {@link OAuthClient} instance
      */
     private static class OAuthClientHolder {
-        private static final OAuthClient INSTANCE = new OAuthClient();
+        private static final APIManagerConfiguration CONFIG =
+                ServiceReferenceHolder.getInstance().getAPIManagerConfigurationService().getAPIManagerConfiguration();
+        private static final OAuthClient INSTANCE = new OAuthClient(
+                new OkHttpClient(HttpsTrustManagerUtils.getSSLClient().newBuilder()),
+                CONFIG.getFirstProperty(Constants.TOKE_END_POINT), CONFIG.getFirstProperty(Constants.DCR_END_POINT));
     }
 
     /**
