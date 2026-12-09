@@ -2038,7 +2038,8 @@ public class GenericOperationDAOImpl implements OperationDAO {
                     "om.ID AS OM_MAPPING_ID, om.UPDATED_TIMESTAMP FROM DM_OPERATION o " +
                     "INNER JOIN (SELECT * FROM DM_ENROLMENT_OP_MAPPING dm " +
                     "WHERE dm.ENROLMENT_ID = ? AND dm.STATUS = ?) om ON o.ID = om.OPERATION_ID " +
-                    "ORDER BY om.UPDATED_TIMESTAMP ASC, om.ID ASC LIMIT 1");
+                    "ORDER BY CASE WHEN o.OPERATION_CODE IN ('REMOTE_RELAY_ON', 'REMOTE_RELAY_OFF') " +
+                    "THEN 0 ELSE 1 END, om.UPDATED_TIMESTAMP ASC, om.ID ASC LIMIT 1");
             stmt.setInt(1, enrolmentId);
             stmt.setString(2, status.toString());
             rs = stmt.executeQuery();

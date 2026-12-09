@@ -364,6 +364,7 @@ public class SQLServerOperationDAOImpl extends GenericOperationDAOImpl {
                             "dm.STATUS = ?) om " +
                     "ON o.ID = om.OPERATION_ID " +
                 "ORDER BY " +
+                    "CASE WHEN o.OPERATION_CODE IN ('REMOTE_RELAY_ON', 'REMOTE_RELAY_OFF') THEN 0 ELSE 1 END, " +
                     "om.UPDATED_TIMESTAMP ASC, " +
                     "om.ID ASC " +
                 "OFFSET 0 " +
