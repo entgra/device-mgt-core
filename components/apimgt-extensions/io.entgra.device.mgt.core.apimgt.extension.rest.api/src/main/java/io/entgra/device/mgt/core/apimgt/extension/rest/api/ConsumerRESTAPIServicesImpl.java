@@ -46,7 +46,6 @@ import org.wso2.carbon.context.PrivilegedCarbonContext;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
@@ -82,7 +81,7 @@ public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
             page = getApplicationPage(appName, offset);
             for (Application application : page) {
                 String owner = application.getOwner();
-                if (Objects.equals(appName, application.getName())
+                if (appName != null && appName.equalsIgnoreCase(application.getName())
                         && (serviceUser.equals(owner) || tenantQualifiedServiceUser.equals(owner))) {
                     return Optional.of(application);
                 }

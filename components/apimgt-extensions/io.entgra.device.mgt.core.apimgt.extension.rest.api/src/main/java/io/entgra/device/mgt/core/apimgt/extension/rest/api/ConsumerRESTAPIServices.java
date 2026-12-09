@@ -38,7 +38,8 @@ public interface ConsumerRESTAPIServices {
             throws APIServicesException, BadRequestException, UnexpectedResponseException;
 
     /**
-     * Find the exact-name application owned by the registration service user in the current Carbon tenant.
+     * Find an application owned by the registration service user in the current Carbon tenant
+     * by matching the full application name case-insensitively.
      *
      * @param appName requested application name
      * @return the service-owned application, or empty if the search completes without a match

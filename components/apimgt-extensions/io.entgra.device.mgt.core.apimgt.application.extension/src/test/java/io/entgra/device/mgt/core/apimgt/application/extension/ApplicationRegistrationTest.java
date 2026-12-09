@@ -26,7 +26,6 @@ import io.entgra.device.mgt.core.apimgt.extension.rest.api.bean.APIMConsumer.IDN
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.bean.OAuthClientResponse;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.constants.Constants;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.OAuthClientException;
-import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.UnexpectedResponseException;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.internal.APIManagerServiceDataHolder;
 import okhttp3.Request;
 import okio.Buffer;
@@ -125,6 +124,7 @@ public class ApplicationRegistrationTest {
                 {new JSONArray()},
                 {new JSONArray().put(partial)},
                 {new JSONArray().put(application("shared-id", APP_NAME, "another-user"))},
+                {new JSONArray().put(application("shared-case-id", "ENTGRA", "another-user"))},
                 {new JSONArray().put(application("other-tenant-id", APP_NAME, SERVICE_USER + "@other.example"))},
                 {new JSONArray().put(new JSONObject().put("applicationId", "missing-owner-id").put("name", APP_NAME))}
         };
@@ -146,13 +146,12 @@ public class ApplicationRegistrationTest {
         assertTrue(requests.isEmpty());
     }
 
-    @Test(description = "21589-T01 / APIM-AC-01 / UT-01")
-    public void propagatesCaseOnlyCreateConflictWithoutWritingSubscriptionsOrKeys() {
-        expectPage(0, new JSONArray().put(application("case-id", "ENTGRA")));
-        expect("POST", Constants.APPLICATIONS_API, null, request -> {
-            throw new UnexpectedResponseException("API Manager rejected duplicate application name");
-        });
-        expectThrows(UnexpectedResponseException.class, () -> provider.registerApiApplication(profile()));
+    @Test(description = "21589-T01 / APIM-AC-02 / UT-02")
+    public void reusesTheServiceOwnedApplicationWhenOnlyNameCaseDiffers() throws Exception {
+        expectPage(0, new JSONArray().put(application("shared-id", APP_NAME, "another-user"))
+                .put(application(EXACT_ID, "ENTGRA")));
+        expectReuse();
+        assertEquals(provider.registerApiApplication(profile()).getClientId(), "fixture-key");
         assertTrue(requests.isEmpty());
     }
 
@@ -271,7 +270,7 @@ public class ApplicationRegistrationTest {
 
     @FunctionalInterface
     private interface RequestCheck {
-        void verify(Request request) throws IOException, OAuthClientException, UnexpectedResponseException;
+        void verify(Request request) throws IOException, OAuthClientException;
     }
 
     private static class ExpectedRequest {
@@ -290,7 +289,7 @@ public class ApplicationRegistrationTest {
 
     private class StubOAuthClient implements IOAuthClientService {
         @Override
-        public OAuthClientResponse execute(Request request) throws OAuthClientException, UnexpectedResponseException {
+        public OAuthClientResponse execute(Request request) throws OAuthClientException {
             assertEquals(PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain(),
                     MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
             ExpectedRequest expected = requests.poll();
