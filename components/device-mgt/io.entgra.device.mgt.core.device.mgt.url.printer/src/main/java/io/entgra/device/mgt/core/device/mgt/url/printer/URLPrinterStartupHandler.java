@@ -53,6 +53,9 @@ public class URLPrinterStartupHandler implements ServerStartupObserver {
         int httpsProxyPort =
                 CarbonUtils.getTransportProxyPort(configContextService.getServerConfigContext(), mgtConsoleTransport);
         if (httpsProxyPort > 0) {
+            if (log.isDebugEnabled()) {
+                log.debug("Using configured HTTPS proxy port " + httpsProxyPort + " for the IoT console URL.");
+            }
             port = httpsProxyPort;
         }
         return "https://" + hostName + ":" + port + "/devicemgt";
