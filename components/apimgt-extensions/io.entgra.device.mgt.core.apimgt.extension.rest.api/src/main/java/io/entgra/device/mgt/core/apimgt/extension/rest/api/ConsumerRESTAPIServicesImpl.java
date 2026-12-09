@@ -42,11 +42,12 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.wso2.carbon.context.PrivilegedCarbonContext;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
 
@@ -70,21 +71,25 @@ public class ConsumerRESTAPIServicesImpl implements ConsumerRESTAPIServices {
     }
 
     @Override
-    public List<Application> getApplicationsByExactName(String appName)
+    public Optional<Application> findOwnedApplicationByExactName(String appName)
             throws APIServicesException, BadRequestException, UnexpectedResponseException {
-        List<Application> matches = new ArrayList<>();
+        String serviceUser = Constants.IDN_REST_API_INVOKER_USER;
+        String tenantDomain = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain();
+        String tenantQualifiedServiceUser = serviceUser + "@" + tenantDomain;
         int offset = 0;
         Application[] page;
         do {
             page = getApplicationPage(appName, offset);
             for (Application application : page) {
-                if (Objects.equals(appName, application.getName())) {
-                    matches.add(application);
+                String owner = application.getOwner();
+                if (Objects.equals(appName, application.getName())
+                        && (serviceUser.equals(owner) || tenantQualifiedServiceUser.equals(owner))) {
+                    return Optional.of(application);
                 }
             }
             offset += page.length;
         } while (page.length == APPLICATION_PAGE_SIZE);
-        return matches;
+        return Optional.empty();
     }
 
     /**

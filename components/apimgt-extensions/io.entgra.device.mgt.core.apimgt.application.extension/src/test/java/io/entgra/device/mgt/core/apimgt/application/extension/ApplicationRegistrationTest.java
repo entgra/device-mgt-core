@@ -26,6 +26,7 @@ import io.entgra.device.mgt.core.apimgt.extension.rest.api.bean.APIMConsumer.IDN
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.bean.OAuthClientResponse;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.constants.Constants;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.OAuthClientException;
+import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.UnexpectedResponseException;
 import io.entgra.device.mgt.core.apimgt.extension.rest.api.internal.APIManagerServiceDataHolder;
 import okhttp3.Request;
 import okio.Buffer;
@@ -55,6 +56,7 @@ import static org.testng.Assert.expectThrows;
 
 public class ApplicationRegistrationTest {
     private static final String APP_NAME = "entgra";
+    private static final String SERVICE_USER = Constants.IDN_REST_API_INVOKER_USER;
     private static final String EXACT_ID = "exact-id";
     private static final String CREATED_ID = "created-id";
     private static final String GRANT_TYPE = "client_credentials";
@@ -122,12 +124,14 @@ public class ApplicationRegistrationTest {
         return new Object[][]{
                 {new JSONArray()},
                 {new JSONArray().put(partial)},
-                {new JSONArray().put(partial).put(application("case-id", "ENTGRA"))}
+                {new JSONArray().put(application("shared-id", APP_NAME, "another-user"))},
+                {new JSONArray().put(application("other-tenant-id", APP_NAME, SERVICE_USER + "@other.example"))},
+                {new JSONArray().put(new JSONObject().put("applicationId", "missing-owner-id").put("name", APP_NAME))}
         };
     }
 
     @Test(dataProvider = "noExactMatches", description = "21589-T01 / APIM-AC-01 / UT-01")
-    public void createsApplicationWhenNoExactNameMatches(JSONArray results) throws Exception {
+    public void createsApplicationWhenNoEligibleApplicationMatches(JSONArray results) throws Exception {
         expectPage(0, results);
         expect("POST", Constants.APPLICATIONS_API, application(CREATED_ID, APP_NAME).toString(), request -> {
             Buffer body = new Buffer();
@@ -142,6 +146,16 @@ public class ApplicationRegistrationTest {
         assertTrue(requests.isEmpty());
     }
 
+    @Test(description = "21589-T01 / APIM-AC-01 / UT-01")
+    public void propagatesCaseOnlyCreateConflictWithoutWritingSubscriptionsOrKeys() {
+        expectPage(0, new JSONArray().put(application("case-id", "ENTGRA")));
+        expect("POST", Constants.APPLICATIONS_API, null, request -> {
+            throw new UnexpectedResponseException("API Manager rejected duplicate application name");
+        });
+        expectThrows(UnexpectedResponseException.class, () -> provider.registerApiApplication(profile()));
+        assertTrue(requests.isEmpty());
+    }
+
     @Test(description = "21589-T01 / APIM-AC-02 / UT-02")
     public void selectsOnlyTheExactNameAmongPartialMatches() throws Exception {
         expectPage(0, new JSONArray().put(application("partial-id", "a-entgra-test"))
@@ -152,15 +166,20 @@ public class ApplicationRegistrationTest {
     }
 
     @Test(description = "21589-T01 / APIM-AC-03 / UT-03")
-    public void rejectsDistinctApplicationsWithTheSameExactName() {
-        expectPage(0, new JSONArray().put(application(EXACT_ID, APP_NAME))
-                .put(application("other-exact-id", APP_NAME)).put(application("login-id", "entgra-login")));
-        assertDuplicateFailure();
+    public void selectsTheServiceOwnedApplicationAmongExactNames() throws Exception {
+        expectPage(0, new JSONArray().put(application("other-exact-id", APP_NAME, "another-user"))
+                .put(application(EXACT_ID, APP_NAME, SERVICE_USER + "@" + MultitenantConstants.SUPER_TENANT_DOMAIN_NAME))
+                .put(application("login-id", "entgra-login")));
+        expectReuse();
+        assertEquals(provider.registerApiApplication(profile()).getClientId(), "fixture-key");
+        assertTrue(requests.isEmpty());
     }
 
     @Test(description = "21589-T01 / APIM-AC-04 / UT-04")
     public void selectsAnExactMatchOnTheNextPage() throws Exception {
-        expectPage(0, fullPageOfPartialMatches());
+        JSONArray firstPage = fullPageOfPartialMatches();
+        firstPage.put(24, application("shared-id", APP_NAME, "another-user"));
+        expectPage(0, firstPage);
         expectPage(25, new JSONArray().put(application(EXACT_ID, APP_NAME)));
         expectReuse();
         assertEquals(provider.registerApiApplication(profile()).getClientId(), "fixture-key");
@@ -168,12 +187,13 @@ public class ApplicationRegistrationTest {
     }
 
     @Test(description = "21589-T01 / APIM-AC-04 / UT-04")
-    public void rejectsExactMatchesAcrossPages() {
+    public void stopsPagingWhenAFullPageContainsTheOwnedExactMatch() throws Exception {
         JSONArray firstPage = fullPageOfPartialMatches();
         firstPage.put(24, application(EXACT_ID, APP_NAME));
         expectPage(0, firstPage);
-        expectPage(25, new JSONArray().put(application("other-exact-id", APP_NAME)));
-        assertDuplicateFailure();
+        expectReuse();
+        assertEquals(provider.registerApiApplication(profile()).getClientId(), "fixture-key");
+        assertTrue(requests.isEmpty());
     }
 
     @Test(description = "21589-T01 / APIM-AC-04 / UT-05")
@@ -186,13 +206,6 @@ public class ApplicationRegistrationTest {
         APIManagerException failure = expectThrows(APIManagerException.class,
                 () -> provider.registerApiApplication(profile()));
         assertTrue(failure.getMessage().contains("Error encountered while creating API application"));
-        assertTrue(requests.isEmpty());
-    }
-
-    private void assertDuplicateFailure() {
-        APIManagerException failure = expectThrows(APIManagerException.class,
-                () -> provider.registerApiApplication(profile()));
-        assertTrue(failure.getMessage().contains("Found more than one application"));
         assertTrue(requests.isEmpty());
     }
 
@@ -233,7 +246,11 @@ public class ApplicationRegistrationTest {
     }
 
     private static JSONObject application(String id, String name) {
-        return new JSONObject().put("applicationId", id).put("name", name);
+        return application(id, name, SERVICE_USER);
+    }
+
+    private static JSONObject application(String id, String name, String owner) {
+        return new JSONObject().put("applicationId", id).put("name", name).put("owner", owner);
     }
 
     private static ApiApplicationProfile profile() {
@@ -254,7 +271,7 @@ public class ApplicationRegistrationTest {
 
     @FunctionalInterface
     private interface RequestCheck {
-        void verify(Request request) throws IOException, OAuthClientException;
+        void verify(Request request) throws IOException, OAuthClientException, UnexpectedResponseException;
     }
 
     private static class ExpectedRequest {
@@ -273,7 +290,7 @@ public class ApplicationRegistrationTest {
 
     private class StubOAuthClient implements IOAuthClientService {
         @Override
-        public OAuthClientResponse execute(Request request) throws OAuthClientException {
+        public OAuthClientResponse execute(Request request) throws OAuthClientException, UnexpectedResponseException {
             assertEquals(PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantDomain(),
                     MultitenantConstants.SUPER_TENANT_DOMAIN_NAME);
             ExpectedRequest expected = requests.poll();
