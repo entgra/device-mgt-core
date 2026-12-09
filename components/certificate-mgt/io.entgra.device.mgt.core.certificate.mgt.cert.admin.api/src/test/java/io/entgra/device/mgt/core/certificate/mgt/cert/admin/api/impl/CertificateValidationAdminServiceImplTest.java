@@ -18,6 +18,8 @@
 
 package io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.impl;
 
+import io.entgra.device.mgt.core.apimgt.annotations.Scope;
+import io.entgra.device.mgt.core.apimgt.annotations.Scopes;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.CertificateManagementAdminService;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.InputValidationException;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateValidationRequest;
@@ -51,6 +53,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
+import java.util.Arrays;
 
 /**
  * Unit tests for the certificate validation operation of {@link CertificateManagementAdminServiceImpl}
@@ -197,6 +200,23 @@ public class CertificateValidationAdminServiceImplTest {
         Method get = CertificateManagementAdminService.class.getMethod("getCertificate", String.class, String.class);
         Assert.assertNotNull(get.getAnnotation(GET.class));
         Assert.assertNull(get.getAnnotation(POST.class));
+    }
+
+    @Test(description = "CR-02, CR-03: the dm:certificate:validate scope is bound to the dedicated validate permission "
+            + "and, by default, to the device management admin role only (not Internal/devicemgt-user)")
+    public void testValidateScopePermission() {
+        Scopes scopes = CertificateManagementAdminService.class.getAnnotation(Scopes.class);
+        Assert.assertNotNull(scopes);
+        Scope validateScope = null;
+        for (Scope scope : scopes.scopes()) {
+            if ("dm:certificate:validate".equals(scope.key())) {
+                validateScope = scope;
+            }
+        }
+        Assert.assertNotNull(validateScope, "Scope dm:certificate:validate is not declared");
+        Assert.assertEquals(validateScope.permissions(), new String[]{"/device-mgt/admin/certificates/validate"});
+        Assert.assertEquals(validateScope.roles(), new String[]{"Internal/devicemgt-admin"});
+        Assert.assertFalse(Arrays.asList(validateScope.roles()).contains("Internal/devicemgt-user"));
     }
 
     @Test(description = "CV-AC-010: verify/{type} keeps its responses and does not use the validation operation")
