@@ -103,4 +103,16 @@ public interface CertificateDAO {
 
     List<CertificateResponse> searchCertificate(String serialNumber) throws CertificateManagementDAOException;
 
+    /**
+     * Find stored certificate entries whose serial number exactly matches one of the given values, in any tenant.
+     * The comparison is case-insensitive so that hexadecimal serials match regardless of letter case. Unlike the
+     * other read operations, this lookup is not limited to the tenant of the caller.
+     *
+     * @param serials serial number values to look for (for example the decimal and hexadecimal forms of a serial).
+     * @return matching entries carrying the stored serial number, tenant id, username and serialized certificate
+     *         bytes (not deserialized); empty when none match.
+     * @throws CertificateManagementDAOException if the lookup fails.
+     */
+    List<CertificateResponse> findBySerialAcrossTenants(List<String> serials) throws CertificateManagementDAOException;
+
 }

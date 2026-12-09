@@ -37,6 +37,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * This class holds the generic implementation of CertificateDAO which can be used to support ANSI db syntax.
@@ -286,6 +287,47 @@ public abstract class AbstractCertificateDAOImpl implements CertificateDAO{
         } finally {
             CertificateManagementDAOUtil.cleanupResources(stmt, resultSet);
         }
+    }
+
+    @Override
+    public List<CertificateResponse> findBySerialAcrossTenants(List<String> serials)
+            throws CertificateManagementDAOException {
+        List<CertificateResponse> certificates = new ArrayList<>();
+        if (serials == null || serials.isEmpty()) {
+            return certificates;
+        }
+        PreparedStatement stmt = null;
+        ResultSet resultSet = null;
+        StringBuilder sql = new StringBuilder("SELECT SERIAL_NUMBER, TENANT_ID, USERNAME, CERTIFICATE FROM DM_DEVICE_CERTIFICATE "
+                + "WHERE UPPER(SERIAL_NUMBER) IN (");
+        for (int i = 0; i < serials.size(); i++) {
+            sql.append(i == 0 ? "?" : ", ?");
+        }
+        sql.append(")");
+        try {
+            Connection conn = this.getConnection();
+            stmt = conn.prepareStatement(sql.toString());
+            int index = 1;
+            for (String serial : serials) {
+                stmt.setString(index++, serial == null ? null : serial.toUpperCase(Locale.ROOT));
+            }
+            resultSet = stmt.executeQuery();
+            while (resultSet.next()) {
+                CertificateResponse certificateResponse = new CertificateResponse();
+                certificateResponse.setSerialNumber(resultSet.getString("SERIAL_NUMBER"));
+                certificateResponse.setTenantId(resultSet.getInt("TENANT_ID"));
+                certificateResponse.setUsername(resultSet.getString("USERNAME"));
+                certificateResponse.setCertificate(resultSet.getBytes("CERTIFICATE"));
+                certificates.add(certificateResponse);
+            }
+        } catch (SQLException e) {
+            String errorMsg = "SQL error occurred while looking up certificates by serial number across tenants.";
+            log.error(errorMsg, e);
+            throw new CertificateManagementDAOException(errorMsg, e);
+        } finally {
+            CertificateManagementDAOUtil.cleanupResources(stmt, resultSet);
+        }
+        return certificates;
     }
 
     private Connection getConnection() throws SQLException {
