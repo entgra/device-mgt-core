@@ -37,6 +37,7 @@ import io.entgra.device.mgt.core.application.mgt.common.wrapper.PublicAppRelease
 import io.entgra.device.mgt.core.application.mgt.common.wrapper.WebAppReleaseWrapper;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * This interface manages the application creation, deletion and editing of the application.
@@ -663,4 +664,9 @@ public interface ApplicationManager {
      * @throws ApplicationManagementException if a release already exists for the hash or validation fails
      */
     void validateReleaseBinaryFileHash(String hash) throws ApplicationManagementException;
+
+    /**
+     * Check an Android enterprise app's package against a completed, tenant-bound Publisher upload.
+     */
+    void validateStagedAndroidReleasePackage(int appId, UUID uploadId) throws ApplicationManagementException;
 }

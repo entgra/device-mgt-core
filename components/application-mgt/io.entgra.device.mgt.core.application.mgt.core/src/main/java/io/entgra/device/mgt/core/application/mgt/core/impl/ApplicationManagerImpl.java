@@ -85,6 +85,7 @@ import io.entgra.device.mgt.core.application.mgt.core.dao.common.ApplicationMana
 import io.entgra.device.mgt.core.application.mgt.core.exception.ApplicationManagementDAOException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.BadRequestException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.ForbiddenException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.FileTransferServiceHelperUtilException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.LifeCycleManagementDAOException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.NotFoundException;
@@ -95,6 +96,7 @@ import io.entgra.device.mgt.core.application.mgt.core.lifecycle.LifecycleStateMa
 import io.entgra.device.mgt.core.application.mgt.core.util.APIUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.ApplicationManagementUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.ConnectionManagerUtil;
+import io.entgra.device.mgt.core.application.mgt.core.util.FileTransferServiceHelperUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.Constants;
 import io.entgra.device.mgt.core.device.mgt.common.*;
 import io.entgra.device.mgt.core.device.mgt.common.PaginationRequest;
@@ -1034,9 +1036,8 @@ public class ApplicationManagerImpl implements ApplicationManager {
                 try (InputStream installer = Files.newInputStream(Paths.get(applicationArtifact.getInstallerPath()))) {
                     applicationInstaller = applicationStorageManager.getAppInstallerData(installer, deviceType);
                 }
-                if (android && !hasUsableAndroidPackage(applicationInstaller.getPackageName())) {
-                    throw new AndroidPackageValidationException(
-                            AndroidPackageValidationException.Reason.APK_PACKAGE_INVALID);
+                if (android) {
+                    validateUploadedAndroidPackage(applicationInstaller.getPackageName());
                 }
                 applicationReleaseDTO.setVersion(applicationInstaller.getVersion());
                 applicationReleaseDTO.setPackageName(applicationInstaller.getPackageName());
@@ -1114,6 +1115,42 @@ public class ApplicationManagerImpl implements ApplicationManager {
             throw new ApplicationStorageManagementException(msg, e);
         }
         return applicationReleaseDTO;
+    }
+
+    @Override
+    public void validateStagedAndroidReleasePackage(int appId, UUID uploadId) throws ApplicationManagementException {
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId(true);
+        ApplicationDTO application = getApplication(appId);
+        String deviceType = APIUtil.getDeviceTypeData(application.getDeviceTypeId()).getName();
+        if (!ApplicationType.ENTERPRISE.name().equals(application.getType())
+                || !DeviceTypes.ANDROID.toString().equalsIgnoreCase(deviceType)) {
+            throw new BadRequestException("Package validation requires an enterprise Android application.");
+        }
+
+        String packageName;
+        try (InputStream apk = FileTransferServiceHelperUtil.openPublisherAndroidApk(uploadId, tenantId)) {
+            packageName = APIUtil.getApplicationStorageManager().getAppInstallerData(apk, deviceType).getPackageName();
+        } catch (ApplicationStorageManagementException e) {
+            throw new AndroidPackageValidationException(AndroidPackageValidationException.Reason.APK_PACKAGE_INVALID);
+        } catch (IOException | FileTransferServiceHelperUtilException e) {
+            throw new ApplicationManagementException("Unable to read the staged Android APK", e);
+        }
+        validateUploadedAndroidPackage(packageName);
+
+        try {
+            ConnectionManagerUtil.openDBConnection();
+            validateAndroidReleasePackage(appId, tenantId, packageName);
+        } catch (DBConnectionException | ApplicationManagementDAOException e) {
+            throw new ApplicationManagementException("Unable to validate the existing application package", e);
+        } finally {
+            ConnectionManagerUtil.closeDBConnection();
+        }
+    }
+
+    private void validateUploadedAndroidPackage(String packageName) throws AndroidPackageValidationException {
+        if (!hasUsableAndroidPackage(packageName)) {
+            throw new AndroidPackageValidationException(AndroidPackageValidationException.Reason.APK_PACKAGE_INVALID);
+        }
     }
 
     private void validateAndroidReleasePackage(int appId, int tenantId, String apkPackage)

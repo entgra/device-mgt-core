@@ -172,6 +172,9 @@ public class ApplicationManagementDAOTest extends BaseTestCase {
         Field releaseField = ApplicationManagerImpl.class.getDeclaredField("applicationReleaseDAO");
         releaseField.setAccessible(true);
         releaseField.set(manager, releaseDAO);
+        Method compare = ApplicationManagerImpl.class.getDeclaredMethod("validateAndroidReleasePackage",
+                int.class, int.class, String.class);
+        compare.setAccessible(true);
         Method prepare = ApplicationManagerImpl.class.getDeclaredMethod("addApplicationReleaseArtifacts",
                 String.class, ApplicationReleaseDTO.class, ApplicationArtifact.class, boolean.class, Integer.class);
         prepare.setAccessible(true);
@@ -204,7 +207,22 @@ public class ApplicationManagementDAOTest extends BaseTestCase {
                     AndroidPackageValidationException.Reason.PACKAGE_MISMATCH);
             Assert.assertEquals(0, uploads.get());
 
+            // 21691-T04: UT-16 (APP-AC-2169113/14), shared read-only comparison used by the precheck.
+            try {
+                compare.invoke(manager, 15, 0, apkPackage.get());
+                Assert.fail("Expected mismatch during package comparison");
+            } catch (InvocationTargetException e) {
+                Assert.assertTrue(e.getCause() instanceof AndroidPackageValidationException);
+                Assert.assertEquals(((AndroidPackageValidationException) e.getCause()).getReason(),
+                        AndroidPackageValidationException.Reason.PACKAGE_MISMATCH);
+            }
             storedRelease.setPackageName(apkPackage.get());
+            compare.invoke(manager, 15, 0, apkPackage.get());
+            reference.set(null);
+            compare.invoke(manager, 15, 0, apkPackage.get());
+            Assert.assertEquals(0, uploads.get());
+            reference.set(storedRelease);
+
             duplicate.set(true);
             try {
                 prepare.invoke(manager, "android", new ApplicationReleaseDTO(), artifact, true, 15);

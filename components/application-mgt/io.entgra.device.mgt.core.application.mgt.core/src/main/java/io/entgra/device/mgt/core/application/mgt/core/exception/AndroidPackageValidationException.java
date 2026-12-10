@@ -29,6 +29,9 @@ public class AndroidPackageValidationException extends ApplicationManagementExce
 
     public enum Reason {
         APK_PACKAGE_INVALID("The APK does not contain a valid Android package name. Select a valid APK."),
+        UPLOAD_NOT_FOUND("The staged APK is no longer available. Upload it again."),
+        UPLOAD_NOT_READY("The APK upload is incomplete. Finish uploading or upload it again."),
+        UPLOAD_REUPLOAD_REQUIRED("The APK upload could not be verified. Upload it again."),
         REFERENCE_PACKAGE_UNAVAILABLE(
                 "The existing application package name could not be determined. Contact your administrator."),
         PACKAGE_MISMATCH(
