@@ -20,6 +20,7 @@
 package io.entgra.device.mgt.core.certificate.mgt.core.cache;
 
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
+import java.util.List;
 
 /**
  * This interface for caching the certificates.
@@ -34,6 +35,13 @@ public interface CertificateCacheManager {
     CertificateResponse getCertificateBySerial(String serialNumber) ;
 
     CertificateResponse getCertificateByCN(String commonName) ;
+
+    /**
+     * Evict cached serial/CN aliases for removed certificate records only.
+     * @param serials removed record serial aliases
+     * @param tenantId owning tenant
+     */
+    void removeCertificates(List<String> serials, int tenantId);
 
 }
 
