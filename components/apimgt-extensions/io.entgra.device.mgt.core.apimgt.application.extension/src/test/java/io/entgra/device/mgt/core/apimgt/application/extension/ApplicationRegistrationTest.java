@@ -174,6 +174,21 @@ public class ApplicationRegistrationTest {
         assertTrue(requests.isEmpty());
     }
 
+    @Test(description = "21589-T01 / APIM-AC-03: reject mismatched grants before changing the selected application")
+    public void rejectsIncompatibleGrantsBeforeChangingTheServiceOwnedApplication() {
+        expectPage(0, new JSONArray().put(application("shared-id", APP_NAME, "another-user"))
+                .put(application(EXACT_ID, APP_NAME)));
+        expect("GET", Constants.SUBSCRIPTION_API, EMPTY_LIST,
+                request -> assertEquals(request.url().queryParameter("applicationId"), EXACT_ID));
+        expect("GET", Constants.APPLICATIONS_API + "/" + EXACT_ID + "/oauth-keys",
+                "{\"list\":[{\"consumerKey\":\"fixture-key\",\"supportedGrantTypes\":[\"password\"]}]}");
+
+        APIManagerException failure = expectThrows(APIManagerException.class,
+                () -> provider.registerApiApplication(profile()));
+        assertTrue(failure.getMessage().contains("OAuth grants are incompatible"));
+        assertTrue(requests.isEmpty());
+    }
+
     @Test(description = "21589-T01 / APIM-AC-04 / UT-04")
     public void selectsAnExactMatchOnTheNextPage() throws Exception {
         JSONArray firstPage = fullPageOfPartialMatches();

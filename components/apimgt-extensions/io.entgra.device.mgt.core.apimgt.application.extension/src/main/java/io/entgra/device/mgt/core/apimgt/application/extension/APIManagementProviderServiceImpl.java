@@ -268,16 +268,13 @@ public class APIManagementProviderServiceImpl implements APIManagementProviderSe
 
         ApplicationKey applicationKey = applicationKeys[0];
 
-        // Received { "code":900967,"message":"General Error" } when updating the grant types of existing application.
-        // Hence, as an alternative we check if there is any grant type difference and if yes simply delete the
-        // previous application and create a new one.
-        boolean isGrantsAreUpdated =
-                !new HashSet<>(applicationKey.getSupportedGrantTypes()).
-                        equals(new HashSet<>(Arrays.asList(apiApplicationProfile.getGrantTypes().split(Constants.SPACE))));
-
-        if (isGrantsAreUpdated) {
-            consumerRESTAPIServices.deleteApplication(application.getApplicationId());
-            return createAndRetrieveApplicationKeys(apiApplicationProfile, apis);
+        List<String> supportedGrantTypes = applicationKey.getSupportedGrantTypes();
+        Set<String> requestedGrantTypes = Arrays.stream(apiApplicationProfile.getGrantTypes().split(Constants.SPACE))
+                .filter(StringUtils::isNotEmpty)
+                .collect(Collectors.toSet());
+        if (supportedGrantTypes == null || !new HashSet<>(supportedGrantTypes).equals(requestedGrantTypes)) {
+            throw new APIManagerException("OAuth grants are incompatible with existing API application ["
+                    + application.getApplicationId() + "]");
         }
 
         if (!newSubscriptions.isEmpty()) {
