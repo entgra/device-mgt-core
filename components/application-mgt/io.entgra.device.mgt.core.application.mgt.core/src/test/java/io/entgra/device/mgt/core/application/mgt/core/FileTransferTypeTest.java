@@ -21,15 +21,19 @@ package io.entgra.device.mgt.core.application.mgt.core;
 import io.entgra.device.mgt.core.application.mgt.common.ApplicationType;
 import io.entgra.device.mgt.core.application.mgt.common.FileDescriptor;
 import io.entgra.device.mgt.core.application.mgt.common.FileMetaEntry;
+import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException.Reason;
 import io.entgra.device.mgt.core.application.mgt.core.util.FileTransferServiceHelperUtil;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 public class FileTransferTypeTest {
@@ -59,11 +63,58 @@ public class FileTransferTypeTest {
                 }
             }
         } finally {
-            System.setProperty("java.io.tmpdir", previous);
-            try (Stream<Path> paths = Files.walk(temporary)) {
-                for (Path path : (Iterable<Path>) paths.sorted(Comparator.reverseOrder())::iterator) {
-                    Files.delete(path);
-                }
+            removeFixture(temporary, previous);
+        }
+    }
+
+    // 21691-T04: UT-17.
+    @Test
+    public void precheckRequiresAnExistingCompletedPublisherApkOwnedByTenant() throws Exception {
+        Path temporary = Files.createTempDirectory("uem-21691-");
+        String previous = System.getProperty("java.io.tmpdir");
+        try {
+            System.setProperty("java.io.tmpdir", temporary.toString());
+            FileTransferServiceHelperUtil.createDefaultRootStructure();
+            byte[] contents = {1, 2, 3};
+            FileMetaEntry metadata = new FileMetaEntry();
+            metadata.setFileName("fixture");
+            metadata.setExtension("apk");
+            metadata.setApplicationType(ApplicationType.ENTERPRISE.name());
+            metadata.setSize(contents.length);
+            Path holder = FileTransferServiceHelperUtil.createNewArtifactHolder(metadata, 41);
+            UUID ownedUpload = UUID.fromString(holder.getFileName().toString());
+            assertRejected(ownedUpload, 41, Reason.UPLOAD_NOT_READY);
+            assertRejected(ownedUpload, 42, Reason.UPLOAD_NOT_FOUND);
+            assertRejected(UUID.randomUUID(), 41, Reason.UPLOAD_NOT_FOUND);
+
+            Files.write(holder.resolve("fixture.apk"), contents);
+            try (InputStream apk = FileTransferServiceHelperUtil.openPublisherAndroidApk(ownedUpload, 41)) {
+                Assert.assertEquals(apk.readAllBytes(), contents);
+            }
+            Path legacy = FileTransferServiceHelperUtil.createNewArtifactHolder(metadata);
+            assertRejected(UUID.fromString(legacy.getFileName().toString()), 41, Reason.UPLOAD_REUPLOAD_REQUIRED);
+
+            metadata.setExtension("ipa");
+            Path nonApk = FileTransferServiceHelperUtil.createNewArtifactHolder(metadata, 41);
+            assertRejected(UUID.fromString(nonApk.getFileName().toString()), 41, Reason.APK_PACKAGE_INVALID);
+        } finally {
+            removeFixture(temporary, previous);
+        }
+    }
+
+    private void assertRejected(UUID uploadId, int tenantId, Reason expected) throws Exception {
+        try (InputStream ignored = FileTransferServiceHelperUtil.openPublisherAndroidApk(uploadId, tenantId)) {
+            Assert.fail("Expected staging rejection: " + expected);
+        } catch (AndroidPackageValidationException e) {
+            Assert.assertEquals(e.getReason(), expected);
+        }
+    }
+
+    private void removeFixture(Path temporary, String previous) throws Exception {
+        System.setProperty("java.io.tmpdir", previous);
+        try (Stream<Path> paths = Files.walk(temporary)) {
+            for (Path path : (Iterable<Path>) paths.sorted(Comparator.reverseOrder())::iterator) {
+                Files.delete(path);
             }
         }
     }

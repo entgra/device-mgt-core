@@ -31,6 +31,12 @@ import java.util.List;
 public interface ApplicationReleaseDAO {
 
     /**
+     * Find the release that defines the Android package for the application, or return null if it has no releases.
+     */
+    ApplicationReleaseDTO getAndroidReleasePackageReference(int appId, int tenantId)
+            throws ApplicationManagementDAOException;
+
+    /**
      * To create an ApplicationDTO release.
      *
      * @param applicationRelease ApplicationDTO Release that need to be created.

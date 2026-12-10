@@ -20,10 +20,15 @@
 package io.entgra.device.mgt.core.application.mgt.core.util;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import io.entgra.device.mgt.core.application.mgt.common.ApplicationType;
 import io.entgra.device.mgt.core.application.mgt.common.ChunkDescriptor;
 import io.entgra.device.mgt.core.application.mgt.common.FileDescriptor;
 import io.entgra.device.mgt.core.application.mgt.common.FileMetaEntry;
 import io.entgra.device.mgt.core.application.mgt.common.exception.ApplicationStorageManagementException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException.Reason;
 import io.entgra.device.mgt.core.application.mgt.core.exception.FileTransferServiceHelperUtilException;
 import io.entgra.device.mgt.core.application.mgt.core.internal.DataHolder;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.NotFoundException;
@@ -36,6 +41,7 @@ import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
@@ -47,6 +53,7 @@ public class FileTransferServiceHelperUtil {
     private static final String ROOT = "iot-artifact-holder";
     private static final String SYSTEM_PROPERTY_TEMP_DIR = "java.io.tmpdir";
     private static final String META_ENTRY_FILE_NAME = ".meta.json";
+    private static final String PUBLISHER_TENANT_ID = "publisherTenantId";
     private static final String CATEGORY_ICON_ROOT = "category-icons";
     private static final String CARBON_HOME = "carbon.home";
     private static final Gson gson = new Gson();
@@ -69,13 +76,18 @@ public class FileTransferServiceHelperUtil {
     }
 
     public static Path createNewArtifactHolder(FileMetaEntry fileMetaEntry) throws FileTransferServiceHelperUtilException {
+        return createNewArtifactHolder(fileMetaEntry, null);
+    }
+
+    public static Path createNewArtifactHolder(FileMetaEntry fileMetaEntry, Integer publisherTenantId)
+            throws FileTransferServiceHelperUtilException {
         try {
             Path artifactHolder = Paths.get(System.getProperty(SYSTEM_PROPERTY_TEMP_DIR), ROOT, UUID.randomUUID().toString());
             if (Files.exists(artifactHolder)) {
                 throw new FileTransferServiceHelperUtilException("Artifact holder already exists in " + artifactHolder);
             }
             setMinimumPermissions(Files.createDirectory(artifactHolder));
-            createMetaEntry(fileMetaEntry, artifactHolder);
+            createMetaEntry(fileMetaEntry, artifactHolder, publisherTenantId);
             createArtifactFile(fileMetaEntry, artifactHolder);
             return artifactHolder;
         } catch (IOException e) {
@@ -104,8 +116,11 @@ public class FileTransferServiceHelperUtil {
 
     public static void populateFileDescriptor(Path metaEntry, Path artifactHolder, FileDescriptor fileDescriptor) throws FileTransferServiceHelperUtilException {
         try {
-            byte []metaEntryByteContent = Files.readAllBytes(metaEntry);
-            FileMetaEntry fileMetaEntry = gson.fromJson(new String(metaEntryByteContent, StandardCharsets.UTF_8), FileMetaEntry.class);
+            JsonObject metadata = gson.fromJson(Files.readString(metaEntry, StandardCharsets.UTF_8), JsonObject.class);
+            FileMetaEntry fileMetaEntry = gson.fromJson(metadata, FileMetaEntry.class);
+            if (metadata.has(PUBLISHER_TENANT_ID)) {
+                fileDescriptor.setPublisherTenantId(metadata.get(PUBLISHER_TENANT_ID).getAsInt());
+            }
             fileDescriptor.setApplicationType(fileMetaEntry.getApplicationType());
             fileDescriptor.setFileName(fileMetaEntry.getFileName());
             fileDescriptor.setActualFileSize(fileMetaEntry.getSize());
@@ -118,6 +133,47 @@ public class FileTransferServiceHelperUtil {
             String msg = "Error encountered while populating chuck descriptor";
             log.error(msg, e);
             throw new FileTransferServiceHelperUtilException(msg, e);
+        }
+    }
+
+    /**
+     * Open a completed local APK after checking the server-recorded Publisher tenant.
+     */
+    public static InputStream openPublisherAndroidApk(UUID uploadId, int tenantId)
+            throws AndroidPackageValidationException, FileTransferServiceHelperUtilException {
+        Path holder = Paths.get(System.getProperty(SYSTEM_PROPERTY_TEMP_DIR), ROOT, uploadId.toString()).normalize();
+        Path metadataPath = holder.resolve(META_ENTRY_FILE_NAME);
+        if (!Files.isDirectory(holder, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(metadataPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw new AndroidPackageValidationException(Reason.UPLOAD_NOT_FOUND);
+        }
+
+        try {
+            JsonObject metadata = gson.fromJson(
+                    Files.readString(metadataPath, StandardCharsets.UTF_8), JsonObject.class);
+            if (metadata == null || !metadata.has(PUBLISHER_TENANT_ID)) {
+                throw new AndroidPackageValidationException(Reason.UPLOAD_REUPLOAD_REQUIRED);
+            }
+            if (metadata.get(PUBLISHER_TENANT_ID).getAsInt() != tenantId) {
+                throw new AndroidPackageValidationException(Reason.UPLOAD_NOT_FOUND);
+            }
+
+            FileMetaEntry entry = gson.fromJson(metadata, FileMetaEntry.class);
+            if (!ApplicationType.ENTERPRISE.name().equals(entry.getApplicationType())
+                    || !"apk".equalsIgnoreCase(entry.getExtension())) {
+                throw new AndroidPackageValidationException(Reason.APK_PACKAGE_INVALID);
+            }
+
+            Path artifact = holder.resolve(entry.getFileName() + "." + entry.getExtension()).normalize();
+            if (!holder.equals(artifact.getParent()) || !Files.isRegularFile(artifact, LinkOption.NOFOLLOW_LINKS)) {
+                throw new AndroidPackageValidationException(Reason.UPLOAD_NOT_FOUND);
+            }
+            if (entry.getSize() <= 0 || Files.size(artifact) != entry.getSize()) {
+                throw new AndroidPackageValidationException(Reason.UPLOAD_NOT_READY);
+            }
+            return Files.newInputStream(artifact, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | JsonParseException | IllegalStateException | NumberFormatException e) {
+            throw new FileTransferServiceHelperUtilException("Unable to open the staged Android APK", e);
         }
     }
 
@@ -232,10 +288,15 @@ public class FileTransferServiceHelperUtil {
         }
     }
 
-    private static void createMetaEntry(FileMetaEntry fileMetaEntry, Path artifactHolder) throws FileTransferServiceHelperUtilException {
+    private static void createMetaEntry(FileMetaEntry fileMetaEntry, Path artifactHolder, Integer publisherTenantId)
+            throws FileTransferServiceHelperUtilException {
         try {
             Path metaEntry = artifactHolder.resolve(META_ENTRY_FILE_NAME);
-            String fileMetaJsonContent = gson.toJson(fileMetaEntry);
+            JsonObject metadata = gson.toJsonTree(fileMetaEntry).getAsJsonObject();
+            if (publisherTenantId != null) {
+                metadata.addProperty(PUBLISHER_TENANT_ID, publisherTenantId);
+            }
+            String fileMetaJsonContent = gson.toJson(metadata);
             Files.write(metaEntry, fileMetaJsonContent.getBytes(StandardCharsets.UTF_8),
                     StandardOpenOption.CREATE, StandardOpenOption.SYNC);
         } catch (IOException e) {
@@ -320,7 +381,7 @@ public class FileTransferServiceHelperUtil {
                         "Artifact holder already exists in " + artifactHolder);
             }
             setMinimumPermissions(Files.createDirectory(artifactHolder));
-            createMetaEntry(fileMetaEntry, artifactHolder);
+            createMetaEntry(fileMetaEntry, artifactHolder, null);
             createArtifactFile(fileMetaEntry, artifactHolder);
             return artifactHolder;
         } catch (IOException e) {

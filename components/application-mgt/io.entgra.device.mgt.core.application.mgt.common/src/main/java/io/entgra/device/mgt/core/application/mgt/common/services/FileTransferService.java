@@ -39,6 +39,12 @@ public interface FileTransferService {
     TransferLink generateUploadLink(FileMetaEntry fileMetaEntry) throws FileTransferServiceException;
 
     /**
+     * Allocate a Publisher upload owned by the authenticated tenant.
+     */
+    TransferLink generatePublisherUploadLink(FileMetaEntry fileMetaEntry, int tenantId)
+            throws FileTransferServiceException;
+
+    /**
      * Resolve {@link ChunkDescriptor} using artifactHolder UUID and a given chunk
      * @param artifactHolder Artifact holder's UUID string
      * @param chunk Data chunk
