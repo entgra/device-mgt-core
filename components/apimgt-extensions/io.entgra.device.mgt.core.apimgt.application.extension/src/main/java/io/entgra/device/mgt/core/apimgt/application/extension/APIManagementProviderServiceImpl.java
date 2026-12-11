@@ -78,6 +78,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -148,15 +149,8 @@ public class APIManagementProviderServiceImpl implements APIManagementProviderSe
         ConsumerRESTAPIServices consumerRESTAPIServices =
                 APIApplicationManagerExtensionDataHolder.getInstance().getConsumerRESTAPIServices();
         try {
-            List<Application> applications =
-                    Arrays.asList(consumerRESTAPIServices.getAllApplications(apiApplicationProfile.getApplicationName()));
-
-            if (applications.size() > 1) {
-                String msg = "Found more than one application with the same application name : [ " +
-                        apiApplicationProfile.getApplicationName() + " ]";
-                log.error(msg);
-                throw new APIManagerException(msg);
-            }
+            Optional<Application> existingApplication =
+                    consumerRESTAPIServices.findOwnedApplicationByExactName(apiApplicationProfile.getApplicationName());
 
             Set<APIInfo> apis = new HashSet<>();
             Map<String, String> queryParam = new HashMap<>();
@@ -166,8 +160,10 @@ public class APIManagementProviderServiceImpl implements APIManagementProviderSe
                 queryParam.clear();
             }
 
-            return applications.isEmpty() ? createAndRetrieveApplicationKeys(apiApplicationProfile, apis) :
-                    updateAndRetrieveApplicationKeys(applications.get(0), apiApplicationProfile, apis);
+            if (existingApplication.isPresent()) {
+                return updateAndRetrieveApplicationKeys(existingApplication.get(), apiApplicationProfile, apis);
+            }
+            return createAndRetrieveApplicationKeys(apiApplicationProfile, apis);
 
         } catch (APIServicesException e) {
             String msg =
@@ -272,16 +268,13 @@ public class APIManagementProviderServiceImpl implements APIManagementProviderSe
 
         ApplicationKey applicationKey = applicationKeys[0];
 
-        // Received { "code":900967,"message":"General Error" } when updating the grant types of existing application.
-        // Hence, as an alternative we check if there is any grant type difference and if yes simply delete the
-        // previous application and create a new one.
-        boolean isGrantsAreUpdated =
-                !new HashSet<>(applicationKey.getSupportedGrantTypes()).
-                        equals(new HashSet<>(Arrays.asList(apiApplicationProfile.getGrantTypes().split(Constants.SPACE))));
-
-        if (isGrantsAreUpdated) {
-            consumerRESTAPIServices.deleteApplication(application.getApplicationId());
-            return createAndRetrieveApplicationKeys(apiApplicationProfile, apis);
+        List<String> supportedGrantTypes = applicationKey.getSupportedGrantTypes();
+        Set<String> requestedGrantTypes = Arrays.stream(apiApplicationProfile.getGrantTypes().split(Constants.SPACE))
+                .filter(StringUtils::isNotEmpty)
+                .collect(Collectors.toSet());
+        if (supportedGrantTypes == null || !new HashSet<>(supportedGrantTypes).equals(requestedGrantTypes)) {
+            throw new APIManagerException("OAuth grants are incompatible with existing API application ["
+                    + application.getApplicationId() + "]");
         }
 
         if (!newSubscriptions.isEmpty()) {

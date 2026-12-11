@@ -30,10 +30,21 @@ import io.entgra.device.mgt.core.apimgt.extension.rest.api.exceptions.Unexpected
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public interface ConsumerRESTAPIServices {
 
     Application[] getAllApplications(String appName)
+            throws APIServicesException, BadRequestException, UnexpectedResponseException;
+
+    /**
+     * Find an application owned by the registration service user in the current Carbon tenant
+     * by matching the full application name case-insensitively.
+     *
+     * @param appName requested application name
+     * @return the service-owned application, or empty if the search completes without a match
+     */
+    Optional<Application> findOwnedApplicationByExactName(String appName)
             throws APIServicesException, BadRequestException, UnexpectedResponseException;
 
     Application getDetailsOfAnApplication(String applicationId)
