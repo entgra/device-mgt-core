@@ -141,6 +141,7 @@
             <Permission>/app-mgt/life-cycle/application/block</Permission>
             <ProceedingStates>
                 <State>Published</State>
+                <State>Released</State>
                 <State>Deprecated</State>
             </ProceedingStates>
             <MappedScopeDetails>
@@ -153,6 +154,7 @@
             <Permission>/app-mgt/life-cycle/application/deprecate</Permission>
             <ProceedingStates>
                 <State>Published</State>
+                <State>Released</State>
                 <State>Retired</State>
             </ProceedingStates>
             <MappedScopeDetails>

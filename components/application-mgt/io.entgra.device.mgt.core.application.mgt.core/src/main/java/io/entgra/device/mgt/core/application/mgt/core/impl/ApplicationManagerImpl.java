@@ -4364,6 +4364,7 @@ public class ApplicationManagerImpl implements ApplicationManager {
                 log.error(msg);
                 throw new BadRequestException(msg);
             }
+            validateCustomAppReleaseMetaData(customAppReleaseWrapper.getMetaData());
         } else {
             String msg = "Invalid payload found with the release creating request. Hence verify the release creating "
                     + "request payload object.";
@@ -4382,6 +4383,62 @@ public class ApplicationManagerImpl implements ApplicationManager {
     public void validateCustomAppReleaseCreatingRequest(CustomAppReleaseWrapper releaseWrapper, String deviceType)
             throws RequestValidatingException, ApplicationManagementException {
         validateReleaseCreatingRequest(releaseWrapper, deviceType);
+    }
+
+    /**
+     * Firmware (CUSTOM) releases require metaData as a JSON array of objects with non-blank
+     * {@code key} and {@code value} strings. At least one valid pair is mandatory.
+     * Reserved key {@code File_Hash} is allowed (system-managed after binary upload).
+     */
+    private void validateCustomAppReleaseMetaData(String metaData) throws BadRequestException {
+        if (StringUtils.isBlank(metaData)) {
+            String msg = "metaData is required for custom (firmware) releases and must be a JSON array "
+                    + "of objects with non-blank key and value fields.";
+            log.error(msg);
+            throw new BadRequestException(msg);
+        }
+        try {
+            JsonElement element = JsonParser.parseString(metaData);
+            if (!element.isJsonArray()) {
+                String msg = "metaData must be a JSON array of {key, value} objects.";
+                log.error(msg);
+                throw new BadRequestException(msg);
+            }
+            JsonArray metaDataArray = element.getAsJsonArray();
+            int validPairs = 0;
+            for (int i = 0; i < metaDataArray.size(); i++) {
+                JsonElement item = metaDataArray.get(i);
+                if (!item.isJsonObject()) {
+                    String msg = "Each metaData entry must be a JSON object with key and value fields.";
+                    log.error(msg);
+                    throw new BadRequestException(msg);
+                }
+                JsonObject obj = item.getAsJsonObject();
+                if (!obj.has("key") || !obj.has("value") || obj.get("key").isJsonNull()
+                        || obj.get("value").isJsonNull()) {
+                    String msg = "Each metaData entry must include non-null key and value fields.";
+                    log.error(msg);
+                    throw new BadRequestException(msg);
+                }
+                String key = obj.get("key").getAsString();
+                String value = obj.get("value").getAsString();
+                if (StringUtils.isBlank(key) || StringUtils.isBlank(value)) {
+                    String msg = "metaData key and value must be non-blank strings.";
+                    log.error(msg);
+                    throw new BadRequestException(msg);
+                }
+                validPairs++;
+            }
+            if (validPairs < 1) {
+                String msg = "At least one metaData key/value pair is required for custom (firmware) releases.";
+                log.error(msg);
+                throw new BadRequestException(msg);
+            }
+        } catch (JsonSyntaxException | IllegalStateException | ClassCastException e) {
+            String msg = "metaData must be a valid JSON array of {key, value} objects.";
+            log.error(msg, e);
+            throw new BadRequestException(msg);
+        }
     }
 
     @Override
