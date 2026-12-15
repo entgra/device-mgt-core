@@ -23,6 +23,7 @@ import io.entgra.device.mgt.core.device.mgt.common.DeviceIdentifier;
 import io.entgra.device.mgt.core.device.mgt.common.EnrolmentInfo;
 import io.entgra.device.mgt.core.device.mgt.common.EnrolmentInfo.Status;
 import io.entgra.device.mgt.core.device.mgt.common.device.details.DeviceData;
+import io.entgra.device.mgt.core.device.mgt.common.device.details.DeviceLocationHistorySnapshot;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.TransactionManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.PaginationRequest;
 import io.entgra.device.mgt.core.device.mgt.common.geo.service.GeoCoordinate;
@@ -38,6 +39,8 @@ import org.apache.commons.logging.LogFactory;
 import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
+import org.wso2.carbon.context.PrivilegedCarbonContext;
+import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -62,6 +65,87 @@ public class DevicePersistTests extends BaseDeviceManagementTest {
         deviceDAO = DeviceManagementDAOFactory.getDeviceDAO();
         tagDAO = DeviceManagementDAOFactory.getTagDAO();
         deviceTypeDAO = DeviceManagementDAOFactory.getDeviceTypeDAO();
+    }
+
+    @Test
+    public void testAc1LocationQueriesRespectTenantBeforeRanking() throws Exception {
+        String deviceType = "mt01-location-isolation";
+        String deviceName = "shared-device";
+        long exactTime = 1000L;
+        int firstTenant = 1001;
+        int secondTenant = 1002;
+        int superTenant = MultitenantConstants.SUPER_TENANT_ID;
+        String insert = "INSERT INTO DM_DEVICE_HISTORY_LAST_SEVEN_DAYS "
+                + "(DEVICE_ID, TENANT_ID, DEVICE_ID_NAME, DEVICE_TYPE_NAME, TIMESTAMP) VALUES (?, ?, ?, ?, ?)";
+        try (Connection connection = getDataSource().getConnection()) {
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(insert)) {
+                    addLocationFixture(statement, firstTenant, deviceName, deviceType, exactTime - 3);
+                    addLocationFixture(statement, secondTenant, deviceName, deviceType, exactTime);
+                    addLocationFixture(statement, secondTenant, "second-device", deviceType, exactTime);
+                    addLocationFixture(statement, superTenant, deviceName, "mt01-super-only", exactTime);
+                }
+
+                assertTenantLocationResults(firstTenant, deviceType, deviceName, exactTime, exactTime - 3, 1);
+                assertTenantLocationResults(secondTenant, deviceType, deviceName, exactTime, exactTime, 2);
+                assertTenantLocationResults(superTenant, "mt01-super-only", deviceName, exactTime, exactTime, 1);
+            } finally {
+                try (PreparedStatement cleanup = connection.prepareStatement(
+                        "DELETE FROM DM_DEVICE_HISTORY_LAST_SEVEN_DAYS WHERE DEVICE_TYPE_NAME IN (?, ?)")) {
+                    cleanup.setString(1, deviceType);
+                    cleanup.setString(2, "mt01-super-only");
+                    cleanup.executeUpdate();
+                }
+            }
+        }
+    }
+
+    private void addLocationFixture(PreparedStatement statement, int tenantId, String name, String type, long time)
+            throws SQLException {
+        statement.setInt(1, 1);
+        statement.setInt(2, tenantId);
+        statement.setString(3, name);
+        statement.setString(4, type);
+        statement.setLong(5, time);
+        statement.executeUpdate();
+    }
+
+    private void assertTenantLocationResults(int tenantId, String deviceType, String deviceName,
+                                             long exactTime, long expectedTime, int expectedCount) throws Exception {
+        PrivilegedCarbonContext.startTenantFlow();
+        try {
+            PrivilegedCarbonContext.getThreadLocalCarbonContext().setTenantId(tenantId);
+            DeviceManagementDAOFactory.openConnection();
+            List<DeviceLocationHistorySnapshot> history = deviceDAO.getDeviceLocationInfo(
+                    new DeviceIdentifier(deviceName, deviceType), exactTime - 10, exactTime + 10);
+            Assert.assertEquals(history.size(), 1);
+            Assert.assertEquals(history.get(0).getTenantId(), tenantId);
+            Assert.assertEquals(history.get(0).getUpdatedTime().getTime(), expectedTime);
+
+            List<DeviceLocationHistorySnapshot> locations = deviceDAO.getAllDeviceLocationInfo(
+                    deviceType, exactTime, 10, new PaginationRequest(0, 10));
+            Assert.assertEquals(locations.size(), expectedCount);
+            for (DeviceLocationHistorySnapshot location : locations) {
+                Assert.assertEquals(location.getTenantId(), tenantId);
+                if (deviceName.equals(location.getDeviceIdentifier().getId())) {
+                    Assert.assertEquals(location.getUpdatedTime().getTime(), expectedTime);
+                }
+            }
+
+            DeviceManagementDAOFactory.closeConnection();
+            DeviceManagementDAOFactory.openConnection();
+            Assert.assertEquals(deviceDAO.getDeviceLocationCount(deviceType, exactTime, 10), expectedCount);
+            DeviceManagementDAOFactory.closeConnection();
+            DeviceManagementDAOFactory.openConnection();
+            Assert.assertTrue(deviceDAO.getAllDeviceLocationInfo(
+                    deviceType, exactTime, 10, new PaginationRequest(expectedCount, 1)).isEmpty());
+        } finally {
+            try {
+                DeviceManagementDAOFactory.closeConnection();
+            } finally {
+                PrivilegedCarbonContext.endTenantFlow();
+            }
+        }
     }
 
     @Test

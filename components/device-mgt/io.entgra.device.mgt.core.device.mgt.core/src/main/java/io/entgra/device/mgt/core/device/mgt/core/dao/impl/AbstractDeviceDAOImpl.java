@@ -2278,6 +2278,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
 
     public List<DeviceLocationHistorySnapshot> getDeviceLocationInfo(DeviceIdentifier deviceIdentifier, long from,
                                                                      long to) throws DeviceManagementDAOException {
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId();
         List<DeviceLocationHistorySnapshot> deviceLocationHistories = new ArrayList<>();
         String sql = "SELECT "
                 + "DEVICE_ID, "
@@ -2297,7 +2298,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
                 + "WHERE "
                 + "DEVICE_ID_NAME = ? AND "
                 + "DEVICE_TYPE_NAME = ? AND "
-                + "TIMESTAMP BETWEEN ? AND ? "
+                + "TIMESTAMP BETWEEN ? AND ? AND TENANT_ID = ? "
                 + "ORDER BY timestamp";
         try {
             Connection conn = this.getConnection();
@@ -2306,6 +2307,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
                 stmt.setString(2, deviceIdentifier.getType());
                 stmt.setLong(3, from);
                 stmt.setLong(4, to);
+                stmt.setInt(5, tenantId);
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         deviceLocationHistories.add(DeviceManagementDAOUtil.loadDeviceLocation(rs));
@@ -2325,6 +2327,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
     public List<DeviceLocationHistorySnapshot> getAllDeviceLocationInfo(String deviceType, long exactTime, int timeWindow, PaginationRequest request)
             throws DeviceManagementDAOException {
 
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId();
         List<DeviceLocationHistorySnapshot> snapshotExactTime = new ArrayList<>();
 
         try (Connection conn = DeviceManagementDAOFactory.getConnection()) {
@@ -2346,6 +2349,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
                     "    FROM DM_DEVICE_HISTORY_LAST_SEVEN_DAYS " +
                     "    WHERE (DEVICE_TYPE_NAME = ? OR ? = 'all') " +
                     "      AND TIMESTAMP BETWEEN ? AND ? " +
+                    "      AND TENANT_ID = ? " +
                     ") ranked WHERE rn = 1 " +
                     "LIMIT ? OFFSET ?";
 
@@ -2365,8 +2369,9 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
 
                 stmt.setLong(7, exactTime - timeWindow);
                 stmt.setLong(8, exactTime + timeWindow);
-                stmt.setInt(9, request.getRowCount());
-                stmt.setInt(10, request.getStartIndex());
+                stmt.setInt(9, tenantId);
+                stmt.setInt(10, request.getRowCount());
+                stmt.setInt(11, request.getStartIndex());
 
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
@@ -2388,6 +2393,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
     public int getDeviceLocationCount(String deviceType, long exactTime, int timeWindow)
             throws DeviceManagementDAOException {
 
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId();
         int totalCount = 0;
 
         try (Connection conn = DeviceManagementDAOFactory.getConnection()) {
@@ -2403,6 +2409,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
                     "    FROM DM_DEVICE_HISTORY_LAST_SEVEN_DAYS " +
                     "    WHERE (DEVICE_TYPE_NAME = ? OR ? = 'all') " +
                     "      AND TIMESTAMP BETWEEN ? AND ? " +
+                    "      AND TENANT_ID = ? " +
                     ") ranked WHERE rn = 1";
 
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -2419,6 +2426,7 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
 
                 stmt.setLong(5, exactTime - timeWindow);
                 stmt.setLong(6, exactTime + timeWindow);
+                stmt.setInt(7, tenantId);
 
                 try (ResultSet rs = stmt.executeQuery()) {
                     if (rs.next()) {
