@@ -43,6 +43,8 @@ import io.entgra.device.mgt.core.policy.mgt.common.PolicyPayloadValidator;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionListException;
 import org.apache.http.HttpStatus;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -876,6 +878,18 @@ public class RequestValidationUtil {
             throw new InputValidationException(
                     new ErrorResponse.ErrorResponseBuilder()
                             .setCode(HttpStatus.SC_BAD_REQUEST).setMessage(msg).build());
+        }
+        if (BillingExclusionList.isExclusionKey(metadata.getMetaKey())) {
+            metadata.setMetaKey(BillingExclusionList.canonicalKey(metadata.getMetaKey()));
+            try {
+                BillingExclusionList.validate(metadata.getMetaValue());
+            } catch (BillingExclusionListException e) {
+                // The response names the offending value to the caller who submitted it, the log never does.
+                log.error("The submitted billing exclusion list is not valid: " + e.getSafeMessage());
+                throw new InputValidationException(
+                        new ErrorResponse.ErrorResponseBuilder()
+                                .setCode(HttpStatus.SC_BAD_REQUEST).setMessage(e.getMessage()).build());
+            }
         }
         if (metadata.getMetaKey().equals("PER_DEVICE_COST")) {
             String metaValue = metadata.getMetaValue();

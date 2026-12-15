@@ -137,6 +137,10 @@ import io.entgra.device.mgt.core.device.mgt.common.type.mgt.DeviceTypePlatformVe
 import io.entgra.device.mgt.core.device.mgt.core.DeviceManagementConstants;
 import io.entgra.device.mgt.core.device.mgt.core.DeviceManagementPluginRepository;
 import io.entgra.device.mgt.core.device.mgt.core.cache.DeviceCacheKey;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionFilter;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionListException;
+import io.entgra.device.mgt.core.device.mgt.core.cache.BillingCacheManager;
 import io.entgra.device.mgt.core.device.mgt.core.cache.impl.BillingCacheManagerImpl;
 import io.entgra.device.mgt.core.device.mgt.core.cache.impl.DeviceCacheManagerImpl;
 import io.entgra.device.mgt.core.device.mgt.core.common.Constants;
@@ -196,6 +200,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class DeviceManagementProviderServiceImpl implements DeviceManagementProviderService,
@@ -1318,7 +1323,7 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
      * @return Whether status is changed or not
      * @throws DeviceManagementException on errors while trying to calculate Cost
      */
-    private BillingResponse calculateUsage(String tenantDomain, Timestamp startDate, Timestamp endDate, List<Device> allDevices) throws MetadataManagementDAOException, DeviceManagementException {
+    protected BillingResponse calculateUsage(String tenantDomain, Timestamp startDate, Timestamp endDate, List<Device> allDevices) throws MetadataManagementDAOException, DeviceManagementException {
 
         BillingResponse billingResponse = new BillingResponse();
         List<Device> deviceStatusNotAvailable = new ArrayList<>();
@@ -1662,6 +1667,95 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
         return lastActiveTime - lastSuspendedDate.getTime();
     }
 
+    /**
+     * One billing period with the devices that are candidates for it.
+     */
+    private static final class BillingPeriod {
+        private final Timestamp startDate;
+        private final Timestamp endDate;
+        private List<Device> candidates;
+
+        private BillingPeriod(Timestamp startDate, Timestamp endDate, List<Device> candidates) {
+            this.startDate = startDate;
+            this.endDate = endDate;
+            this.candidates = candidates;
+        }
+    }
+
+    /**
+     * Reads the metadata entry of the billing exclusion list. The entry is global, so that the read is made in the
+     * super tenant, see {@link MetadataManagementService#retrieveMetadata(String)}.
+     *
+     * @return the entry, or null if no list is stored
+     * @throws MetadataManagementException if the entry cannot be read
+     */
+    protected Metadata retrieveBillingExclusionMetadata() throws MetadataManagementException {
+        MetadataManagementService metadataManagementService = DeviceManagementDataHolder.getInstance()
+                .getMetadataManagementService();
+        return metadataManagementService.retrieveMetadata(BillingExclusionList.META_KEY);
+    }
+
+    /**
+     * Reads the billing exclusion list once for a billing request. A list that cannot be read or is not a valid
+     * list fails the request, so that devices are never billed on a guess.
+     *
+     * @return the normalized serials, empty when no list is stored or the list is empty
+     * @throws DeviceManagementException if the list cannot be read or is not valid
+     */
+    private Set<String> readBillingExclusions() throws DeviceManagementException {
+        Metadata metadata;
+        try {
+            metadata = retrieveBillingExclusionMetadata();
+        } catch (MetadataManagementException e) {
+            String msg = "Error occurred while reading the billing exclusion list";
+            log.error(msg, e);
+            throw new DeviceManagementException(msg, e);
+        }
+        if (metadata == null) {
+            return Collections.emptySet();
+        }
+        try {
+            return BillingExclusionList.parse(metadata.getMetaValue());
+        } catch (BillingExclusionListException e) {
+            String msg = "The stored billing exclusion list is not valid: " + e.getSafeMessage();
+            log.error(msg);
+            throw new DeviceManagementException(msg);
+        }
+    }
+
+    /**
+     * Retrieves the devices that are candidates for one billing period.
+     */
+    protected List<Device> getBillingCandidates(int tenantId, Timestamp startDate, Timestamp endDate)
+            throws DeviceManagementDAOException {
+        List<Device> candidates = new ArrayList<>();
+
+        // The query returns devices which are enrolled in this year now in not removed state
+        candidates.addAll(deviceDAO.getNonRemovedYearlyDeviceList(tenantId, startDate, endDate));
+
+        // The query returns devices which are enrolled in this year now in removed state
+        candidates.addAll(deviceDAO.getRemovedYearlyDeviceList(tenantId, startDate, endDate));
+
+        // The query returns devices which are enrolled prior this year now in not removed state
+        candidates.addAll(deviceDAO.getNonRemovedPriorYearsDeviceList(tenantId, startDate, endDate));
+
+        // The query returns devices which are enrolled prior this year now in removed state
+        candidates.addAll(deviceDAO.getRemovedPriorYearsDeviceList(tenantId, startDate, endDate));
+        return candidates;
+    }
+
+    /**
+     * Reads the serial numbers of a batch of devices for the billing exclusion list.
+     */
+    protected Map<Integer, List<String>> getDeviceSerials(List<Integer> deviceIds)
+            throws DeviceManagementDAOException {
+        return deviceDAO.getDeviceSerials(deviceIds);
+    }
+
+    protected BillingCacheManager getBillingCacheManager() {
+        return BillingCacheManagerImpl.getInstance();
+    }
+
     @Override
     public PaginationResult createBillingFile(int tenantId, String tenantDomain, Timestamp startDate, Timestamp endDate) throws DeviceManagementException {
 
@@ -1675,8 +1769,14 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
         try {
             DeviceManagementDAOFactory.openConnection();
 
+            // The exclusion list is read once, before the cache is consulted, and fails the request if it cannot be
+            // read. The digest of the list is part of the cache key, so that a result is only reused for the same list.
+            Set<String> excludedSerials = readBillingExclusions();
+            String exclusionDigest = BillingExclusionList.digest(excludedSerials);
+            BillingCacheManager billingCacheManager = getBillingCacheManager();
+
             // TODO Do the check of cache enabling here
-            paginationResult = BillingCacheManagerImpl.getInstance().getBillingFromCache(tenantDomain, startDate, endDate);
+            paginationResult = billingCacheManager.getBillingFromCache(tenantDomain, startDate, endDate, exclusionDigest);
             if (paginationResult == null) {
                 paginationResult = new PaginationResult();
                 long difference_In_Time = endDate.getTime() - startDate.getTime();
@@ -1689,8 +1789,10 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
                     difference_In_Days++;
                 }
 
+                // The candidates of every period are fetched first, so that the serial lookup of the exclusion list
+                // can be made once for all periods.
+                List<BillingPeriod> billingPeriods = new ArrayList<>();
                 for (int i = 1; i <= difference_In_Years; i++) {
-                    List<Device> allDevicesPerYear = new ArrayList<>();
                     LocalDateTime oneYearAfterStart = startDate.toLocalDateTime().plusYears(1).with(LocalTime.of(23, 59, 59));;
                     Timestamp newStartDate;
                     Timestamp newEndDate;
@@ -1711,43 +1813,35 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
 
                     newStartDate = startDate;
 
-                    // The query returns devices which are enrolled in this year now in not removed state
-                    allDevicesPerYear.addAll(deviceDAO.getNonRemovedYearlyDeviceList(tenantId, newStartDate, newEndDate));
-
-                    // The query returns devices which are enrolled in this year now in removed state
-                    allDevicesPerYear.addAll(deviceDAO.getRemovedYearlyDeviceList(tenantId, newStartDate, newEndDate));
-
-                    // The query returns devices which are enrolled prior this year now in not removed state
-                    allDevicesPerYear.addAll(deviceDAO.getNonRemovedPriorYearsDeviceList(tenantId, newStartDate, newEndDate));
-
-                    // The query returns devices which are enrolled prior this year now in removed state
-                    allDevicesPerYear.addAll(deviceDAO.getRemovedPriorYearsDeviceList(tenantId, newStartDate, newEndDate));
-
-                    BillingResponse billingResponse = calculateUsage(tenantDomain, newStartDate, newEndDate, allDevicesPerYear);
-                    billingResponseList.add(billingResponse);
-                    allDevices.addAll(billingResponse.getDevice());
-                    totalCost = totalCost + billingResponse.getTotalCostPerYear();
-                    deviceCount = deviceCount + billingResponse.getDeviceCount();
+                    billingPeriods.add(new BillingPeriod(newStartDate, newEndDate,
+                            getBillingCandidates(tenantId, newStartDate, newEndDate)));
                     LocalDateTime nextStartDate = oneYearAfterStart.plusDays(1).with(LocalTime.of(00, 00, 00));
                     startDate = Timestamp.valueOf(nextStartDate);
                 }
 
                 if (difference_In_Days != 0 && !remainingDaysConsidered) {
-                    List<Device> allDevicesPerRemainingDays = new ArrayList<>();
+                    billingPeriods.add(new BillingPeriod(startDate, endDate,
+                            getBillingCandidates(tenantId, startDate, endDate)));
+                }
 
-                    // The query returns devices which are enrolled in this year now in not removed state
-                    allDevicesPerRemainingDays.addAll(deviceDAO.getNonRemovedYearlyDeviceList(tenantId, startDate, endDate));
+                // Devices that carry a serial of the exclusion list are removed from every period, before the usage
+                // of the period is calculated.
+                if (!excludedSerials.isEmpty()) {
+                    List<List<Device>> candidateLists = new ArrayList<>();
+                    for (BillingPeriod billingPeriod : billingPeriods) {
+                        candidateLists.add(billingPeriod.candidates);
+                    }
+                    Set<Integer> excludedDeviceIds = BillingExclusionFilter.findExcludedDeviceIds(candidateLists,
+                            excludedSerials, this::getDeviceSerials);
+                    for (BillingPeriod billingPeriod : billingPeriods) {
+                        billingPeriod.candidates = BillingExclusionFilter.retain(billingPeriod.candidates,
+                                excludedDeviceIds);
+                    }
+                }
 
-                    // The query returns devices which are enrolled in this year now in removed state
-                    allDevicesPerRemainingDays.addAll(deviceDAO.getRemovedYearlyDeviceList(tenantId, startDate, endDate));
-
-                    // The query returns devices which are enrolled prior this year now in not removed state
-                    allDevicesPerRemainingDays.addAll(deviceDAO.getNonRemovedPriorYearsDeviceList(tenantId, startDate, endDate));
-
-                    // The query returns devices which are enrolled prior this year now in removed state
-                    allDevicesPerRemainingDays.addAll(deviceDAO.getRemovedPriorYearsDeviceList(tenantId, startDate, endDate));
-
-                    BillingResponse billingResponse = calculateUsage(tenantDomain, startDate, endDate, allDevicesPerRemainingDays);
+                for (BillingPeriod billingPeriod : billingPeriods) {
+                    BillingResponse billingResponse = calculateUsage(tenantDomain, billingPeriod.startDate,
+                            billingPeriod.endDate, billingPeriod.candidates);
                     billingResponseList.add(billingResponse);
                     allDevices.addAll(billingResponse.getDevice());
                     totalCost = totalCost + billingResponse.getTotalCostPerYear();
@@ -1764,7 +1858,7 @@ public class DeviceManagementProviderServiceImpl implements DeviceManagementProv
                 paginationResult.setData(billingResponseList);
                 paginationResult.setTotalCost(Math.round(totalCost * 100.0) / 100.0);
                 paginationResult.setTotalDeviceCount(deviceCount);
-                BillingCacheManagerImpl.getInstance().addBillingToCache(paginationResult, tenantDomain, initialStartDate, endDate);
+                billingCacheManager.addBillingToCache(paginationResult, tenantDomain, initialStartDate, endDate, exclusionDigest);
                 return paginationResult;
             }
 

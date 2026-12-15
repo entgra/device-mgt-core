@@ -20,6 +20,8 @@ package io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.admin;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.DeviceList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.admin.DeviceManagementAdminService;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.BillingExclusionAccessChecker;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.DefaultBillingExclusionAccessChecker;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.RequestValidationUtil;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.DeviceMgtAPIUtils;
 import io.entgra.device.mgt.core.device.mgt.common.*;
@@ -29,6 +31,7 @@ import io.entgra.device.mgt.core.device.mgt.common.configuration.mgt.PlatformCon
 import io.entgra.device.mgt.core.device.mgt.common.configuration.mgt.PlatformConfigurationManagementService;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.BadRequestException;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.*;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingSerialSearch;
 import io.entgra.device.mgt.core.device.mgt.core.service.DeviceManagementProviderService;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -44,6 +47,7 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Locale;
 
 @Path("/admin/devices")
 @Produces(MediaType.APPLICATION_JSON)
@@ -51,6 +55,16 @@ import java.util.List;
 public class DeviceManagementAdminServiceImpl implements DeviceManagementAdminService {
 
     private static final Log log = LogFactory.getLog(DeviceManagementAdminServiceImpl.class);
+
+    private final BillingExclusionAccessChecker billingExclusionAccessChecker;
+
+    public DeviceManagementAdminServiceImpl() {
+        this(new DefaultBillingExclusionAccessChecker());
+    }
+
+    protected DeviceManagementAdminServiceImpl(BillingExclusionAccessChecker billingExclusionAccessChecker) {
+        this.billingExclusionAccessChecker = billingExclusionAccessChecker;
+    }
 
     @Override
     @GET
@@ -246,6 +260,41 @@ public class DeviceManagementAdminServiceImpl implements DeviceManagementAdminSe
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(msg).build();
         } catch (UserStoreException e) {
             String msg = "Error occurred while processing tenant configuration.";
+            log.error(msg, e);
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(msg).build();
+        }
+    }
+
+    /**
+     * Runs the query of the serial search. It is separate so that a test can replace the database.
+     */
+    protected List<String> searchBillingSerials(String normalizedPrefix, int limit)
+            throws DeviceManagementException {
+        return BillingSerialSearch.search(normalizedPrefix, limit);
+    }
+
+    @GET
+    @Override
+    @Path("/billing/serials")
+    public Response getBillingSerials(@QueryParam("prefix") String prefix) {
+        // The caller is checked before the term, so a refused caller never learns whether a term is accepted.
+        if (!billingExclusionAccessChecker.isPermitted()) {
+            log.warn("A serial search was refused because the caller is not in the super tenant or cannot view Usage");
+            return Response.status(Response.Status.FORBIDDEN).entity("The serial search is available only to " +
+                    "administrators of the super tenant who can view Usage.").build();
+        }
+        String term = prefix == null ? "" : prefix.trim();
+        if (term.length() < BillingSerialSearch.MIN_PREFIX_LENGTH) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("The search term must have at least " +
+                    BillingSerialSearch.MIN_PREFIX_LENGTH + " characters after trimming.").build();
+        }
+        try {
+            List<String> results = searchBillingSerials(term.toUpperCase(Locale.ROOT),
+                    BillingSerialSearch.MAX_RESULTS);
+            return Response.status(Response.Status.OK).entity(results).build();
+        } catch (DeviceManagementException e) {
+            // Neither the message nor the log holds the term.
+            String msg = "Error occurred while searching the serials of the devices";
             log.error(msg, e);
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(msg).build();
         }
