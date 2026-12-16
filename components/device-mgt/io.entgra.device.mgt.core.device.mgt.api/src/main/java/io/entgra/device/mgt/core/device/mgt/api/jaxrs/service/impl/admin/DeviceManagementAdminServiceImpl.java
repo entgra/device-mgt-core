@@ -44,6 +44,7 @@ import javax.ws.rs.*;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 
 @Path("/admin/devices")
@@ -151,13 +152,26 @@ public class DeviceManagementAdminServiceImpl implements DeviceManagementAdminSe
         DeviceManagementProviderService deviceManagementProviderService =
                 DeviceMgtAPIUtils.getDeviceManagementService();
         try {
+            List<Device> existingDevices =
+                    deviceManagementProviderService.getDeviceByIdList(deviceIdentifiers);
+            List<String> deletedDeviceIdentifiers = new ArrayList<>();
+            for (Device device : existingDevices) {
+                if (device != null && device.getEnrolmentInfo() != null
+                        && EnrolmentInfo.Status.REMOVED.equals(device.getEnrolmentInfo().getStatus())
+                        && device.getDeviceIdentifier() != null) {
+                    deletedDeviceIdentifiers.add(device.getDeviceIdentifier());
+                }
+            }
             if (!deviceManagementProviderService.deleteDevices(deviceIdentifiers)) {
                 String msg = "Found un-deployed device type.";
                 log.error(msg);
                 return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(
                         new ErrorResponse.ErrorResponseBuilder().setMessage(msg).build()).build();
             }
-            DeviceMgtAPIUtils.getCertificateManagementService().removeCertificatesForDevices(deviceIdentifiers);
+            if (!deletedDeviceIdentifiers.isEmpty()) {
+                DeviceMgtAPIUtils.getCertificateManagementService()
+                        .removeCertificatesForDevices(deletedDeviceIdentifiers);
+            }
             return Response.status(Response.Status.OK).entity(true).build();
         } catch (CertificateManagementException e) {
             String msg = "Error encountered while deleting the certificates of the permanently deleted devices";
