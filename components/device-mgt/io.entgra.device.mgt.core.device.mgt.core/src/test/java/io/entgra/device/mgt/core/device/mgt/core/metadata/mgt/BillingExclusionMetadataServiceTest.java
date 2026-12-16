@@ -273,4 +273,72 @@ public class BillingExclusionMetadataServiceTest extends BaseDeviceManagementTes
                     }
                 });
     }
+    @Test(description = "21636-T02: when the write succeeds but commit fails, update must fail so the API cannot "
+            + "report success while Usage still reads the previous list",
+            dependsOnMethods = "testNoSerialIsLoggedWhenTheDataLayerFails")
+    public void testUpdateFailsWhenCommitFailsAfterSuccessfulWrite() throws Exception {
+        service.createMetadata(metadata(KEY, "[\"SN-BEFORE\"]"));
+        MetadataDAO real = MetadataManagementDAOFactory.getMetadataDAO();
+        try {
+            new MetadataManagementServiceImpl(failingCommitAfter(real, "updateMetadata"))
+                    .updateMetadata(metadata(KEY, "[\"SN-AFTER\"]"));
+            Assert.fail("The update must fail when commit fails");
+        } catch (MetadataManagementException expected) {
+            Assert.assertTrue(String.valueOf(expected.getMessage()).toLowerCase().contains("transaction")
+                            || String.valueOf(expected.getCause()).toLowerCase().contains("commit"),
+                    "the failure must name the transaction/commit: " + expected);
+        }
+        Metadata still = service.retrieveMetadata(KEY);
+        Assert.assertEquals(still.getMetaValue(), "[\"SN-BEFORE\"]",
+                "a failed commit must leave the previous list for Usage to read");
+        service.deleteMetadata(KEY);
+    }
+
+    /**
+     * Runs the real DAO write, then replaces the thread-bound connection so {@code commit} throws.
+     */
+    private MetadataDAO failingCommitAfter(final MetadataDAO real, final String methodName) {
+        return (MetadataDAO) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{MetadataDAO.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals(methodName)) {
+                        try {
+                            Object result = method.invoke(real, args);
+                            wrapCurrentConnectionSoCommitFails();
+                            return result;
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    private void wrapCurrentConnectionSoCommitFails() throws Exception {
+        java.lang.reflect.Field field = MetadataManagementDAOFactory.class.getDeclaredField("currentConnection");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        ThreadLocal<java.sql.Connection> local =
+                (ThreadLocal<java.sql.Connection>) field.get(null);
+        final java.sql.Connection real = local.get();
+        Assert.assertNotNull(real, "a connection must be bound after the write");
+        java.sql.Connection failing = (java.sql.Connection) Proxy.newProxyInstance(
+                getClass().getClassLoader(),
+                new Class<?>[]{java.sql.Connection.class},
+                (proxy, method, args) -> {
+                    if ("commit".equals(method.getName())) {
+                        throw new java.sql.SQLException("simulated commit failure");
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        local.set(failing);
+    }
+
 }

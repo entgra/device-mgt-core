@@ -112,7 +112,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -173,7 +178,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -304,7 +314,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -363,7 +378,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -405,7 +425,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -465,7 +490,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {
@@ -500,7 +530,12 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } catch (TransactionManagementException e) {
-            String msg = "Error occurred while opening a connection to the data source";
+            try {
+                MetadataManagementDAOFactory.rollbackTransaction();
+            } catch (RuntimeException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            String msg = "Error occurred while managing the metadata transaction";
             log.error(msg, e);
             throw new MetadataManagementException(msg, e);
         } finally {

@@ -190,6 +190,50 @@ public class DeviceSerialSearchDAOTest extends BaseDeviceManagementTest {
         Assert.assertTrue(search("%%%").isEmpty());
     }
 
+
+
+    @Test(description = "21636-T05, UT-15, BDE-AC-013: an internal tab is kept, matching Java trim() (not turned into a space)")
+    public void testInternalTabIsPreserved() throws Exception {
+        DeviceManagementDAOFactory.beginTransaction();
+        try {
+            Connection conn = DeviceManagementDAOFactory.getConnection();
+            device(conn, "AB\tMID");
+            DeviceManagementDAOFactory.commitTransaction();
+        } catch (Exception e) {
+            DeviceManagementDAOFactory.rollbackTransaction();
+            throw e;
+        } finally {
+            DeviceManagementDAOFactory.closeConnection();
+        }
+        List<String> found = search("AB");
+        Assert.assertTrue(found.contains("AB\tMID"), "search must return the serial with an internal tab: " + found);
+        Assert.assertFalse(found.contains("AB MID"), "an internal tab must not become a space");
+        Assert.assertEquals(
+                io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList.normalizeSerial("AB\tMID"),
+                "AB\tMID");
+    }
+
+
+    @Test(description = "21636-T05, UT-15, BDE-AC-013: a serial padded with a tab matches Java trim() used by Usage")
+    public void testSerialWithSurroundingTabsIsNormalized() throws Exception {
+        DeviceManagementDAOFactory.beginTransaction();
+        try {
+            Connection conn = DeviceManagementDAOFactory.getConnection();
+            device(conn, "\tTAB-SN\t");
+            DeviceManagementDAOFactory.commitTransaction();
+        } catch (Exception e) {
+            DeviceManagementDAOFactory.rollbackTransaction();
+            throw e;
+        } finally {
+            DeviceManagementDAOFactory.closeConnection();
+        }
+        Assert.assertEquals(search("TAB-SN"), Collections.singletonList("TAB-SN"));
+        Assert.assertEquals(
+                io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList.normalizeSerial("\tTAB-SN\t"),
+                "TAB-SN",
+                "Usage normalization must agree with the search result");
+    }
+
     @Test(description = "21636-T05, UT-15, BDE-AC-013: the row limit of each supported database is written in its own "
             + "syntax, on a distinct select")
     public void testRowLimitSyntaxPerDatabase() {
@@ -225,4 +269,18 @@ public class DeviceSerialSearchDAOTest extends BaseDeviceManagementTest {
         Assert.assertTrue(query.contains("LIKE ? ESCAPE '!'"), query);
         Assert.assertEquals(query.chars().filter(c -> c == '?').count(), 1L, "one bound parameter: " + query);
     }
+
+    @Test(description = "21636-T05, UT-15: normalization trims edges only; SQL Server uses TRIM(... FROM ...)")
+    public void testNormalizationTrimsEdgesOnlyPerDatabase() {
+        String h2 = DeviceSerialSearchQuery.build("H2", 20);
+        Assert.assertTrue(h2.contains("REGEXP_REPLACE(VALUE_FIELD"), h2);
+        Assert.assertFalse(h2.contains("REPLACE(VALUE_FIELD, '" + "\t" + "'"),
+                "must not replace every tab with a space: " + h2);
+        String mssql = DeviceSerialSearchQuery.build("Microsoft SQL Server", 20);
+        Assert.assertTrue(mssql.contains("TRIM(CHAR(9) + CHAR(10) + CHAR(13) + CHAR(32) FROM VALUE_FIELD)"), mssql);
+        Assert.assertFalse(mssql.contains("REPLACE(VALUE_FIELD,"), mssql);
+        String pg = DeviceSerialSearchQuery.build("PostgreSQL", 20);
+        Assert.assertTrue(pg.contains("regexp_replace(VALUE_FIELD"), pg);
+    }
+
 }
