@@ -25,8 +25,9 @@ package io.entgra.device.mgt.core.device.mgt.core.billing;
  * alone, for every device type. The term is the only bound parameter, and the limit is an integer that is written into
  * the statement.
  * <p>
- * Normalization matches Java {@link String#trim()} for the characters that commonly pad serials (space, tab, CR, LF):
- * only leading and trailing characters are removed. Internal tabs stay as tabs, so a search hit can be saved and still
+ * Normalization matches Java {@link String#trim()}: only leading and trailing characters whose code point is at most
+ * U+0020 are removed (space, tab, CR, LF, form feed, and the other controls in that range). Characters above U+0020
+ * such as a non-breaking space are kept. Internal whitespace is left unchanged, so a search hit can be saved and still
  * match Usage.
  */
 public final class DeviceSerialSearchQuery {
@@ -37,26 +38,61 @@ public final class DeviceSerialSearchQuery {
      */
     public static final char ESCAPE = '!';
 
+    /**
+     * Highest code point that Java {@link String#trim()} removes from the edges of a string.
+     */
+    static final char TRIM_MAX = '\u0020';
+
     private DeviceSerialSearchQuery() {
     }
 
     /**
-     * SQL expression that upper-cases a serial after removing leading and trailing space, tab, CR and LF only.
-     * Internal whitespace is left unchanged, matching {@link String#trim()} used by Usage.
+     * SQL concatenation of CHAR(n) or chr(n) for n from 1 to {@link #TRIM_MAX}.
+     */
+    private static String charConcat(String fn, String plus) {
+        StringBuilder chars = new StringBuilder();
+        for (int c = 1; c <= TRIM_MAX; c++) {
+            if (c > 1) {
+                chars.append(plus);
+            }
+            chars.append(fn).append('(').append(c).append(')');
+        }
+        return chars.toString();
+    }
+
+    /**
+     * Characters Java {@link String#trim()} removes. NUL is omitted because SQL text cannot hold it; codes 1 to 32
+     * are the rest of the set.
+     */
+    private static String javaTrimEdgeCharacters() {
+        StringBuilder edge = new StringBuilder(TRIM_MAX);
+        for (int c = 1; c <= TRIM_MAX; c++) {
+            edge.append((char) c);
+        }
+        return edge.toString();
+    }
+
+    /**
+     * SQL expression that upper-cases a serial after removing leading and trailing characters at or below U+0020.
+     * Internal characters are left unchanged, matching {@link String#trim()} used by Usage.
      */
     static String normalizedSerialExpression(String databaseProductName) {
         String product = databaseProductName == null ? "" : databaseProductName.toLowerCase();
         final String edgeTrimmed;
         if (product.contains("microsoft sql server")) {
             // TRIM(characters FROM string) removes those characters from both ends only (SQL Server 2017+).
-            edgeTrimmed = "TRIM(CHAR(9) + CHAR(10) + CHAR(13) + CHAR(32) FROM VALUE_FIELD)";
+            edgeTrimmed = "TRIM(" + charConcat("CHAR", " + ") + " FROM VALUE_FIELD)";
         } else if (product.contains("postgresql")) {
-            edgeTrimmed = "regexp_replace(VALUE_FIELD, '^[' || chr(9) || chr(10) || chr(13) || chr(32) || ']+|' || '[' || chr(9) || chr(10) || chr(13) || chr(32) || ']+$', '', 'g')";
+            String chars = charConcat("chr", " || ");
+            edgeTrimmed = "regexp_replace(VALUE_FIELD, '^[' || " + chars + " || ']+|[' || " + chars
+                    + " || ']+$', '', 'g')";
         } else if (product.contains("oracle")) {
-            edgeTrimmed = "REGEXP_REPLACE(VALUE_FIELD, '^[' || CHR(9) || CHR(10) || CHR(13) || CHR(32) || ']+|' || '[' || CHR(9) || CHR(10) || CHR(13) || CHR(32) || ']+$', '')";
+            String chars = charConcat("CHR", " || ");
+            edgeTrimmed = "REGEXP_REPLACE(VALUE_FIELD, '^[' || " + chars + " || ']+|[' || " + chars
+                    + " || ']+$', '')";
         } else {
             // H2, MySQL and other engines that support REGEXP_REPLACE: embed the control characters in the pattern.
-            String edge = "\t\n\r ";
+            String edge = javaTrimEdgeCharacters();
             edgeTrimmed = "REGEXP_REPLACE(VALUE_FIELD, '^[" + edge + "]+|[" + edge + "]+$', '')";
         }
         return "UPPER(" + edgeTrimmed + ")";

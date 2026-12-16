@@ -64,6 +64,9 @@ public class BillingExclusionListTest {
         Assert.assertNull(BillingExclusionList.normalizeSerial("   "));
         Assert.assertNull(BillingExclusionList.normalizeSerial("unknown"));
         Assert.assertNull(BillingExclusionList.normalizeSerial(" UnKnown "));
+        Assert.assertEquals(BillingExclusionList.normalizeSerial("\fFF-SN\f"), "FF-SN");
+        Assert.assertEquals(BillingExclusionList.normalizeSerial("\u00A0NBSP-SN"), "\u00A0NBSP-SN");
+        Assert.assertEquals(BillingExclusionList.normalizeSerial("\u00A0"), "\u00A0");
     }
 
     @Test(description = "21636-T03 BDE-AC-009: a valid list is accepted as submitted and parsed to normalized serials")

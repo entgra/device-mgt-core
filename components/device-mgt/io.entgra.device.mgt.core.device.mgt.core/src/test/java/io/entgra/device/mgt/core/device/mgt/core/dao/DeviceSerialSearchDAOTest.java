@@ -214,6 +214,48 @@ public class DeviceSerialSearchDAOTest extends BaseDeviceManagementTest {
     }
 
 
+
+    @Test(description = "21636-T05, UT-15, BDE-AC-013: a serial padded with a form feed matches Java trim() used by Usage")
+    public void testSerialWithSurroundingFormFeedIsNormalized() throws Exception {
+        DeviceManagementDAOFactory.beginTransaction();
+        try {
+            Connection conn = DeviceManagementDAOFactory.getConnection();
+            device(conn, "\fFF-SN\f");
+            DeviceManagementDAOFactory.commitTransaction();
+        } catch (Exception e) {
+            DeviceManagementDAOFactory.rollbackTransaction();
+            throw e;
+        } finally {
+            DeviceManagementDAOFactory.closeConnection();
+        }
+        Assert.assertEquals(search("FF-SN"), Collections.singletonList("FF-SN"));
+        Assert.assertEquals(
+                io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList.normalizeSerial("\fFF-SN\f"),
+                "FF-SN",
+                "Usage normalization must agree with the search result");
+    }
+
+    @Test(description = "21636-T05, UT-15, BDE-AC-013: a non-breaking space is not trimmed, matching Java trim()")
+    public void testNonBreakingSpaceIsNotTrimmed() throws Exception {
+        DeviceManagementDAOFactory.beginTransaction();
+        try {
+            Connection conn = DeviceManagementDAOFactory.getConnection();
+            device(conn, "\u00A0NBSP-SN");
+            DeviceManagementDAOFactory.commitTransaction();
+        } catch (Exception e) {
+            DeviceManagementDAOFactory.rollbackTransaction();
+            throw e;
+        } finally {
+            DeviceManagementDAOFactory.closeConnection();
+        }
+        Assert.assertTrue(search("NB").isEmpty(),
+                "a leading non-breaking space must stay, so NB must not match");
+        Assert.assertEquals(
+                io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList.normalizeSerial("\u00A0NBSP-SN"),
+                "\u00A0NBSP-SN");
+        Assert.assertEquals(search("\u00A0NBSP"), Collections.singletonList("\u00A0NBSP-SN"));
+    }
+
     @Test(description = "21636-T05, UT-15, BDE-AC-013: a serial padded with a tab matches Java trim() used by Usage")
     public void testSerialWithSurroundingTabsIsNormalized() throws Exception {
         DeviceManagementDAOFactory.beginTransaction();
@@ -277,7 +319,9 @@ public class DeviceSerialSearchDAOTest extends BaseDeviceManagementTest {
         Assert.assertFalse(h2.contains("REPLACE(VALUE_FIELD, '" + "\t" + "'"),
                 "must not replace every tab with a space: " + h2);
         String mssql = DeviceSerialSearchQuery.build("Microsoft SQL Server", 20);
-        Assert.assertTrue(mssql.contains("TRIM(CHAR(9) + CHAR(10) + CHAR(13) + CHAR(32) FROM VALUE_FIELD)"), mssql);
+        Assert.assertTrue(mssql.contains("TRIM(CHAR(1) + CHAR(2)"), mssql);
+        Assert.assertTrue(mssql.contains("CHAR(12)"), "form feed must be in the SQL Server trim set: " + mssql);
+        Assert.assertTrue(mssql.contains("FROM VALUE_FIELD)"), mssql);
         Assert.assertFalse(mssql.contains("REPLACE(VALUE_FIELD,"), mssql);
         String pg = DeviceSerialSearchQuery.build("PostgreSQL", 20);
         Assert.assertTrue(pg.contains("regexp_replace(VALUE_FIELD"), pg);
