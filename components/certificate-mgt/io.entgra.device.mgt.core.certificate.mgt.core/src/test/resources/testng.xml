@@ -33,6 +33,7 @@
             <class name="io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateGeneratorNegativeTests"/>
             <class name="io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateTests"/>
             <class name="io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateCacheManagerImplTests"/>
+            <class name="io.entgra.device.mgt.core.certificate.mgt.core.impl.CertificateValidationTests"/>
         </classes>
     </test>
 </suite>

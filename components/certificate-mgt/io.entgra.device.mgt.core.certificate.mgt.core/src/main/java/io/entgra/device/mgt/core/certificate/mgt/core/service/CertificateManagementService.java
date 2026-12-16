@@ -19,6 +19,7 @@ package io.entgra.device.mgt.core.certificate.mgt.core.service;
 
 import io.entgra.device.mgt.core.device.mgt.common.CertificatePaginationRequest;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
+import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateValidationResult;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.SCEPResponse;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
 import io.entgra.device.mgt.core.certificate.mgt.core.exception.KeystoreException;
@@ -83,5 +84,17 @@ public interface CertificateManagementService {
     List<CertificateResponse> searchCertificates(String serialNumber) throws CertificateManagementException;
 
     X509Certificate generateAlteredCertificateFromCSR(String csr) throws KeystoreException;
+
+    /**
+     * Validate a presented certificate against the stored certificate entries of all tenants. The certificate is
+     * valid when an entry with the same serial number (decimal, or hexadecimal in any letter case) exists, all such
+     * entries belong to one tenant and username, and the presented certificate has not expired. The lookup reads the
+     * database directly and does not use the certificate cache.
+     *
+     * @param certificate the presented certificate.
+     * @return the validation outcome, with the owning tenant id and username when valid.
+     * @throws CertificateManagementException if the stored entries cannot be read.
+     */
+    CertificateValidationResult validateCertificate(X509Certificate certificate) throws CertificateManagementException;
 
 }

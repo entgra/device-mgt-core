@@ -20,10 +20,12 @@
 package io.entgra.device.mgt.core.certificate.mgt.core.internal;
 
 import io.entgra.device.mgt.core.device.mgt.core.service.DeviceManagementProviderService;
+import org.wso2.carbon.user.core.service.RealmService;
 
 public class CertificateManagementDataHolder {
 
     private DeviceManagementProviderService deviceManagementService;
+    private RealmService realmService;
 
     private static CertificateManagementDataHolder thisInstance = new CertificateManagementDataHolder();
 
@@ -39,6 +41,14 @@ public class CertificateManagementDataHolder {
 
     public void setDeviceManagementService(DeviceManagementProviderService deviceManagementService) {
         this.deviceManagementService = deviceManagementService;
+    }
+
+    public RealmService getRealmService() {
+        return realmService;
+    }
+
+    public void setRealmService(RealmService realmService) {
+        this.realmService = realmService;
     }
 
 

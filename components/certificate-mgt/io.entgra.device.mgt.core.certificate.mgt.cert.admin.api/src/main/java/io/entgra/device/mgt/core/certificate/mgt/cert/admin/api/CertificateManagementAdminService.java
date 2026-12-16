@@ -32,6 +32,8 @@ import io.swagger.annotations.ResponseHeader;
 import io.entgra.device.mgt.core.apimgt.annotations.Scope;
 import io.entgra.device.mgt.core.apimgt.annotations.Scopes;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateList;
+import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateValidationRequest;
+import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.CertificateValidationResponse;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.EnrollmentCertificate;
 import io.entgra.device.mgt.core.certificate.mgt.cert.admin.api.beans.ErrorResponse;
 import io.entgra.device.mgt.core.certificate.mgt.core.dto.CertificateResponse;
@@ -93,6 +95,13 @@ import javax.ws.rs.core.Response;
                 key = "cm:cert:verify",
                 roles = {"Internal/devicemgt-admin"},
                 permissions = {"/device-mgt/admin/certificates/verify"}
+        ),
+        @Scope(
+                name = "Validate a certificate",
+                description = "Validate a certificate and get the tenant and username of its owner",
+                key = "dm:certificate:validate",
+                roles = {"Internal/devicemgt-admin"},
+                permissions = {"/device-mgt/admin/certificates/validate"}
         )
 }
 )
@@ -432,5 +441,55 @@ public interface CertificateManagementAdminService {
                             "serial: The unique ID of the certificate. (optional) \n" +
                             "pem: pem String of the certificate",
                     required = true) EnrollmentCertificate certificate);
+
+    /**
+     * Validate a certificate against the certificates stored in all tenants.
+     *
+     * @param request carries the certificate to be validated.
+     * @return validity of the certificate, with the owning tenant id, tenant domain and username when valid.
+     */
+    @POST
+    @Path("/validate")
+    @ApiOperation(
+            consumes = MediaType.APPLICATION_JSON,
+            produces = MediaType.APPLICATION_JSON,
+            httpMethod = "POST",
+            value = "Validate a certificate",
+            notes = "Check whether a certificate is registered in any tenant and has not expired. When it is valid, "
+                    + "the tenant id, tenant domain and username of the certificate owner are returned, for example "
+                    + "{\"valid\": true, \"tenantId\": -1234, \"tenantDomain\": \"carbon.super\", "
+                    + "\"username\": \"admin\"}.\n",
+            tags = "Certificate Management",
+            extensions = {
+                    @Extension(properties = {
+                            @ExtensionProperty(name = SCOPE, value = "dm:certificate:validate")
+                    })
+            }
+    )
+    @ApiResponses(
+            value = {
+                    @ApiResponse(
+                            code = 200,
+                            message = "OK. \n Returns whether the certificate is valid. A valid result carries the "
+                                    + "tenant id, tenant domain and username of the certificate owner; an invalid result carries "
+                                    + "the reason (NOT_REGISTERED, AMBIGUOUS or EXPIRED).",
+                            response = CertificateValidationResponse.class),
+                    @ApiResponse(
+                            code = 400,
+                            message = "Bad Request. \n The certificate PEM is missing, empty or not a certificate.",
+                            response = ErrorResponse.class),
+                    @ApiResponse(
+                            code = 500,
+                            message = "Internal Server Error. \n "
+                                    + "Server error occurred while validating the certificate, or the tenant "
+                                    + "domain of the certificate owner could not be resolved.",
+                            response = ErrorResponse.class)
+            })
+    Response validateCertificate(
+            @ApiParam(
+                    name = "request",
+                    value = "The certificate to validate. \n"
+                            + "pem: base64 encoded PEM of the certificate",
+                    required = true) CertificateValidationRequest request);
 }
 

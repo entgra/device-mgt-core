@@ -43,5 +43,13 @@ public class RequestValidationUtil {
         }
     }
 
+    public static void validateCertificatePem(String pem) {
+        if (pem == null || pem.trim().isEmpty()) {
+            throw new InputValidationException(
+                    new ErrorResponse.ErrorResponseBuilder().setCode(400l).setMessage(
+                            "Certificate PEM cannot be null or empty").build());
+        }
+    }
+
 
 }
