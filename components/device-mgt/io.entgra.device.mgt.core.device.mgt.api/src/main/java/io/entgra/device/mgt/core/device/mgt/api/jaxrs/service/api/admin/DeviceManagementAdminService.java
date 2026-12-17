@@ -470,4 +470,45 @@ public interface DeviceManagementAdminService {
             @QueryParam("endDate")
                     Timestamp endDate);
 
+    @GET
+    @Path("/billing/serials")
+    @Produces(MediaType.APPLICATION_JSON)
+    @ApiOperation(
+            produces = MediaType.APPLICATION_JSON,
+            httpMethod = "GET",
+            value = "Searching the serials of devices for the billing exclusion list",
+            notes = "Gives at most 20 distinct serials of the devices of every type and every tenant that start with the " +
+                    "given term. It is available to administrators of the super tenant who can view Usage.",
+            response = String.class,
+            responseContainer = "List",
+            tags = "Device Management",
+            extensions = {
+                    @Extension(properties = {
+                            @ExtensionProperty(name = Constants.SCOPE, value = "dm:admin:devices:usage:view")
+                    })
+            }
+    )
+    @ApiResponses(value = {
+            @ApiResponse(code = 200, message = "OK. \n Successfully searched the serials.",
+                    response = String.class,
+                    responseContainer = "List"),
+            @ApiResponse(
+                    code = 400,
+                    message = "The term is missing or shorter than 3 characters after trimming."),
+            @ApiResponse(
+                    code = 403,
+                    message = "The caller is not in the super tenant or cannot view Usage."),
+            @ApiResponse(
+                    code = 500,
+                    message = "Internal Server Error. \n Server error occurred while searching the serials.",
+                    response = ErrorResponse.class)
+    })
+    Response getBillingSerials(
+            @ApiParam(
+                    name = "prefix",
+                    value = "The start of the serial, at least 3 characters.",
+                    required = true)
+            @QueryParam("prefix")
+                    String prefix);
+
 }

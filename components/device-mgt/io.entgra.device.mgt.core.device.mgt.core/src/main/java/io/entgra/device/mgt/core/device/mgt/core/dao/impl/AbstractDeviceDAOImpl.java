@@ -29,6 +29,7 @@ import io.entgra.device.mgt.core.device.mgt.common.device.details.DeviceLocation
 import io.entgra.device.mgt.core.device.mgt.common.device.details.DeviceMonitoringData;
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.DeviceManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.geo.service.GeoQuery;
+import io.entgra.device.mgt.core.device.mgt.core.billing.DeviceSerialSearchQuery;
 import io.entgra.device.mgt.core.device.mgt.core.dao.DeviceDAO;
 import io.entgra.device.mgt.core.device.mgt.core.dao.DeviceManagementDAOException;
 import io.entgra.device.mgt.core.device.mgt.core.dao.DeviceManagementDAOFactory;
@@ -1233,6 +1234,59 @@ public abstract class AbstractDeviceDAOImpl implements DeviceDAO {
 
     protected Connection getConnection() throws SQLException {
         return DeviceManagementDAOFactory.getConnection();
+    }
+
+    @Override
+    public Map<Integer, List<String>> getDeviceSerials(List<Integer> deviceIds) throws DeviceManagementDAOException {
+        Map<Integer, List<String>> serials = new HashMap<>();
+        if (deviceIds == null || deviceIds.isEmpty()) {
+            return serials;
+        }
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < deviceIds.size(); i++) {
+            placeholders.append(i == 0 ? "?" : ", ?");
+        }
+        String sql = "SELECT DEVICE_ID, VALUE_FIELD FROM DM_DEVICE_INFO " +
+                "WHERE KEY_FIELD = 'serial' AND DEVICE_ID IN (" + placeholders + ")";
+        try {
+            Connection conn = this.getConnection();
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                int index = 1;
+                for (Integer deviceId : deviceIds) {
+                    stmt.setInt(index++, deviceId);
+                }
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        serials.computeIfAbsent(rs.getInt("DEVICE_ID"), id -> new ArrayList<>())
+                                .add(rs.getString("VALUE_FIELD"));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new DeviceManagementDAOException("Error occurred while reading the device serial numbers", e);
+        }
+        return serials;
+    }
+
+    @Override
+    public List<String> searchDeviceSerials(String normalizedPrefix, int limit) throws DeviceManagementDAOException {
+        List<String> results = new ArrayList<>();
+        try {
+            Connection conn = this.getConnection();
+            String sql = DeviceSerialSearchQuery.build(conn.getMetaData().getDatabaseProductName(), limit);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setString(1, DeviceSerialSearchQuery.toPrefixPattern(normalizedPrefix));
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        results.add(rs.getString("SERIAL_VALUE"));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            // The term is not part of the message, so that it is not written to the log or sent in a response.
+            throw new DeviceManagementDAOException("Error occurred while searching the device serial numbers", e);
+        }
+        return results;
     }
 
     /**
