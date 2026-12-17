@@ -76,6 +76,15 @@ public interface CertificateManagementService {
 
     boolean removeCertificate(String serialNumber) throws CertificateManagementException;
 
+    /**
+     * Removes all the certificates of the given devices in the current tenant and evicts them from the
+     * certificate cache.
+     *
+     * @param deviceIdentifiers identifiers of the devices whose certificates should be removed
+     * @throws CertificateManagementException if the certificates could not be removed
+     */
+    void removeCertificatesForDevices(List<String> deviceIdentifiers) throws CertificateManagementException;
+
     boolean getValidateMetaValue() throws CertificateManagementException;
 
     List<CertificateResponse> getCertificates() throws CertificateManagementException;

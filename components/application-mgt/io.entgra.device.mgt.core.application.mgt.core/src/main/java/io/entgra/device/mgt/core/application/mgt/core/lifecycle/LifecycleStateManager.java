@@ -29,6 +29,7 @@ import io.entgra.device.mgt.core.application.mgt.core.internal.DataHolder;
 import io.entgra.device.mgt.core.device.mgt.core.config.permission.DefaultPermission;
 import io.entgra.device.mgt.core.device.mgt.core.permission.mgt.PermissionUtils;
 import io.entgra.device.mgt.core.device.mgt.core.search.mgt.Constants;
+import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.user.api.UserRealm;
@@ -80,6 +81,19 @@ public class LifecycleStateManager {
 
     public List<String> getNextLifecycleStates(String currentLifecycleState) {
         return lifecycleStates.get(currentLifecycleState.toUpperCase()).getProceedingStates();
+    }
+
+    /**
+     * Whether {@code state} is allowed for {@code applicationType} per
+     * {@link LifecycleState#isApplicableFor(String)} (same filter as the lifecycle
+     * configuration read path). Used by the write path after auth/edge checks.
+     */
+    public boolean isLifecycleStateApplicableForType(String state, String applicationType) {
+        if (StringUtils.isBlank(applicationType)) {
+            return true;
+        }
+        LifecycleState lifecycleState = getMatchingState(state);
+        return lifecycleState != null && lifecycleState.isApplicableFor(applicationType);
     }
 
     public boolean isValidStateChange(String currentState, String nextState, String username, int tenantId)

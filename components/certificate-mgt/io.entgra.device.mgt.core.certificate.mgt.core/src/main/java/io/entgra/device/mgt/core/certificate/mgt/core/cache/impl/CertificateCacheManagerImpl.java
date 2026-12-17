@@ -29,6 +29,10 @@ import javax.cache.CacheConfiguration;
 import javax.cache.CacheManager;
 import javax.cache.Caching;
 import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 public class CertificateCacheManagerImpl implements CertificateCacheManager {
 
@@ -75,6 +79,30 @@ public class CertificateCacheManagerImpl implements CertificateCacheManager {
         return CertificateCacheManagerImpl.getCertificateCache().get(COMMON_NAME_PRE + commonName);
     }
 
+
+    @Override
+    public void removeCertificates(List<String> serials, int tenantId) {
+        if (serials.isEmpty()) {
+            return;
+        }
+        Cache<String, CertificateResponse> cache = getCertificateCache();
+        if (cache == null) {
+            return;
+        }
+        Set<String> removed = new HashSet<>(serials);
+        // Collect keys first so the cache is not modified while it is being iterated.
+        List<String> keys = new ArrayList<>();
+        for (Cache.Entry<String, CertificateResponse> entry : cache) {
+            CertificateResponse certificate = entry.getValue();
+            if (certificate != null && certificate.getTenantId() == tenantId
+                    && removed.contains(certificate.getSerialNumber())) {
+                keys.add(entry.getKey());
+            }
+        }
+        for (String key : keys) {
+            cache.remove(key);
+        }
+    }
 
     private static CacheManager getCacheManager() {
         return Caching.getCacheManagerFactory().getCacheManager(CertificateCacheManagerImpl.CERTIFICATE_CACHE_MANAGER);

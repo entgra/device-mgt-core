@@ -53,7 +53,10 @@ public class CustomAppReleaseWrapper {
     private boolean isSharedWithAllTenants;
 
     @ApiModelProperty(name = "metaData",
-            value = "Meta data of the application release",
+            value = "JSON array of {key,value} metadata pairs for the custom (firmware) release. "
+                    + "Required on create with at least one non-blank key/value pair. "
+                    + "Key File_Hash is reserved and may be managed by the server. "
+                    + "Optional on partial updates (e.g. channel migrate).",
             required = true)
     private String metaData;
 

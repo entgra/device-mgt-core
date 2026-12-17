@@ -17,6 +17,7 @@
  */
 package io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.admin;
 
+import io.entgra.device.mgt.core.certificate.mgt.core.exception.CertificateManagementException;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.DeviceList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.ErrorResponse;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.admin.DeviceManagementAdminService;
@@ -43,6 +44,7 @@ import javax.ws.rs.*;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 
 @Path("/admin/devices")
@@ -150,13 +152,32 @@ public class DeviceManagementAdminServiceImpl implements DeviceManagementAdminSe
         DeviceManagementProviderService deviceManagementProviderService =
                 DeviceMgtAPIUtils.getDeviceManagementService();
         try {
+            List<Device> existingDevices =
+                    deviceManagementProviderService.getDeviceByIdList(deviceIdentifiers);
+            List<String> deletedDeviceIdentifiers = new ArrayList<>();
+            for (Device device : existingDevices) {
+                if (device != null && device.getEnrolmentInfo() != null
+                        && EnrolmentInfo.Status.REMOVED.equals(device.getEnrolmentInfo().getStatus())
+                        && device.getDeviceIdentifier() != null) {
+                    deletedDeviceIdentifiers.add(device.getDeviceIdentifier());
+                }
+            }
             if (!deviceManagementProviderService.deleteDevices(deviceIdentifiers)) {
                 String msg = "Found un-deployed device type.";
                 log.error(msg);
                 return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(
                         new ErrorResponse.ErrorResponseBuilder().setMessage(msg).build()).build();
             }
+            if (!deletedDeviceIdentifiers.isEmpty()) {
+                DeviceMgtAPIUtils.getCertificateManagementService()
+                        .removeCertificatesForDevices(deletedDeviceIdentifiers);
+            }
             return Response.status(Response.Status.OK).entity(true).build();
+        } catch (CertificateManagementException e) {
+            String msg = "Error encountered while deleting the certificates of the permanently deleted devices";
+            log.error(msg, e);
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(
+                    new ErrorResponse.ErrorResponseBuilder().setMessage(msg).build()).build();
         } catch (DeviceManagementException e) {
             String msg = "Error encountered while permanently deleting devices";
             log.error(msg, e);

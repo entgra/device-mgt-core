@@ -23,6 +23,7 @@ import com.google.gson.JsonParser;
 import io.entgra.device.mgt.core.certificate.mgt.core.util.CertificateManagementConstants;
 import io.entgra.device.mgt.core.certificate.mgt.core.util.CertificateManagerUtil;
 import io.entgra.device.mgt.core.device.mgt.common.CertificatePaginationRequest;
+import io.entgra.device.mgt.core.certificate.mgt.core.cache.impl.CertificateCacheManagerImpl;
 import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateDAO;
 import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateManagementDAOException;
 import io.entgra.device.mgt.core.certificate.mgt.core.dao.CertificateManagementDAOFactory;
@@ -40,13 +41,16 @@ import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
+import org.wso2.carbon.context.PrivilegedCarbonContext;
 
 
 import java.io.InputStream;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 public class CertificateManagementServiceImpl implements CertificateManagementService {
@@ -197,6 +201,50 @@ public class CertificateManagementServiceImpl implements CertificateManagementSe
             CertificateManagementDAOFactory.rollbackTransaction();
             String msg = "Error occurred while removing the certificate carrying serialNumber '" + serialNumber +
                     "' from the certificate repository";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        }
+    }
+
+    @Override
+    public void removeCertificatesForDevices(List<String> deviceIdentifiers) throws CertificateManagementException {
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId();
+        List<String> serials = new ArrayList<>();
+        Connection connection = null;
+        try {
+            CertificateManagementDAOFactory.beginTransaction();
+            connection = CertificateManagementDAOFactory.getConnection();
+            CertificateDAO certificateDAO = CertificateManagementDAOFactory.getCertificateDAO();
+            for (String identifier : deviceIdentifiers) {
+                serials.addAll(certificateDAO.removeCertificatesForDevice(identifier, tenantId));
+            }
+            // The legacy factory commit helper swallows SQL errors; this path must propagate them.
+            connection.commit();
+        } catch (TransactionManagementException e) {
+            String msg = "Error occurred while starting the device certificate cleanup";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        } catch (CertificateManagementDAOException | SQLException e) {
+            if (connection != null) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    log.error("Error occurred while rolling back the device certificate cleanup", rollbackError);
+                    e.addSuppressed(rollbackError);
+                }
+            }
+            String msg = "Error occurred while removing the certificates of the devices";
+            log.error(msg, e);
+            throw new CertificateManagementException(msg, e);
+        } finally {
+            if (connection != null) {
+                CertificateManagementDAOFactory.closeConnection();
+            }
+        }
+        try {
+            CertificateCacheManagerImpl.getInstance().removeCertificates(serials, tenantId);
+        } catch (RuntimeException e) {
+            String msg = "Error occurred while evicting the removed device certificates from the cache";
             log.error(msg, e);
             throw new CertificateManagementException(msg, e);
         }
