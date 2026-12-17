@@ -85,7 +85,9 @@ import io.entgra.device.mgt.core.application.mgt.core.dao.common.ApplicationMana
 import io.entgra.device.mgt.core.application.mgt.core.exception.ApplicationManagementDAOException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.BadRequestException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.ForbiddenException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.FileTransferServiceHelperUtilException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.LifeCycleManagementDAOException;
+import io.entgra.device.mgt.core.application.mgt.core.exception.AndroidPackageValidationException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.NotFoundException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.ReviewManagementDAOException;
 import io.entgra.device.mgt.core.application.mgt.core.exception.VisibilityManagementDAOException;
@@ -94,6 +96,7 @@ import io.entgra.device.mgt.core.application.mgt.core.lifecycle.LifecycleStateMa
 import io.entgra.device.mgt.core.application.mgt.core.util.APIUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.ApplicationManagementUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.ConnectionManagerUtil;
+import io.entgra.device.mgt.core.application.mgt.core.util.FileTransferServiceHelperUtil;
 import io.entgra.device.mgt.core.application.mgt.core.util.Constants;
 import io.entgra.device.mgt.core.device.mgt.common.*;
 import io.entgra.device.mgt.core.device.mgt.common.PaginationRequest;
@@ -320,6 +323,9 @@ public class ApplicationManagerImpl implements ApplicationManager {
                 } else {
                     throw new ApplicationManagementException("Unsupported release wrapper received");
                 }
+            } catch (AndroidPackageValidationException e) {
+                log.warn("Android APK creation rejected: " + e.getReason() + ", tenant ID: " + tenantId
+                        + ", app ID: " + appId);
             } catch (ApplicationManagementException | ResourceManagementException e) {
                 log.error("Error encountered while deploying remote application release", e);
             } finally {
@@ -346,7 +352,8 @@ public class ApplicationManagerImpl implements ApplicationManager {
             ApplicationDTO applicationDTO = applicationManager.getApplication(appId);
             DeviceType deviceType = APIUtil.getDeviceTypeData(applicationDTO.getDeviceTypeId());
             ApplicationReleaseDTO releaseDTO = APIUtil.releaseWrapperToReleaseDTO(releaseWrapper);
-            releaseDTO = uploadEntAppReleaseArtifacts(releaseDTO, artifact, deviceType.getName(), true);
+            Integer comparisonAppId = releaseWrapper.isRemoteStatus() ? null : appId;
+            releaseDTO = uploadEntAppReleaseArtifacts(releaseDTO, artifact, deviceType.getName(), true, comparisonAppId);
             try {
                 return createRelease(applicationDTO, releaseDTO, ApplicationType.ENTERPRISE, isPublished);
             } catch (ForbiddenException e) {
@@ -620,7 +627,7 @@ public class ApplicationManagerImpl implements ApplicationManager {
                 artifact = ApplicationManagementUtil.constructApplicationArtifact(releaseWrapper.getIconLink(), releaseWrapper.getScreenshotLinks(),
                         releaseWrapper.getArtifactLink(), releaseWrapper.getBannerLink());
                 releaseDTO = uploadEntAppReleaseArtifacts(releaseDTO,
-                        artifact, wrapper.getDeviceType(), false);
+                        artifact, wrapper.getDeviceType(), false, null);
             } else if (app instanceof PublicAppWrapper) {
                 PublicAppWrapper wrapper = (PublicAppWrapper) app;
                 PublicAppReleaseWrapper releaseWrapper = wrapper.getPublicAppReleaseWrappers().get(0);
@@ -785,16 +792,19 @@ public class ApplicationManagerImpl implements ApplicationManager {
      * @param applicationArtifact Application Release artifacts
      * @param deviceTypeName      Device Type name
      * @param isNewRelease        New Release or Not
+     * @param comparisonAppId     Existing app for synchronous Android package comparison
      * @return {@link ApplicationReleaseDTO}
      * @throws ApplicationManagementException if error occurred while uploading artifacts into file system.
      */
     private ApplicationReleaseDTO uploadEntAppReleaseArtifacts(ApplicationReleaseDTO releaseDTO,
-                                                               ApplicationArtifact applicationArtifact, String deviceTypeName, boolean isNewRelease)
+                                                               ApplicationArtifact applicationArtifact,
+                                                               String deviceTypeName, boolean isNewRelease,
+                                                               Integer comparisonAppId)
             throws ApplicationManagementException {
         int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId(true);
         try {
             ApplicationReleaseDTO applicationReleaseDTO = addApplicationReleaseArtifacts(deviceTypeName, releaseDTO,
-                    applicationArtifact, isNewRelease);
+                    applicationArtifact, isNewRelease, comparisonAppId);
             return addImageArtifacts(applicationReleaseDTO, applicationArtifact, tenantId);
         } catch (ResourceManagementException e) {
             String msg = "Error occurred while uploading application release artifacts.";
@@ -1004,24 +1014,31 @@ public class ApplicationManagerImpl implements ApplicationManager {
      * @param applicationReleaseDTO Application Release
      * @param applicationArtifact   Application release artifacts
      * @param isNewRelease          Is new release or Not
+     * @param comparisonAppId       Existing app for synchronous Android package comparison
      * @return {@link ApplicationReleaseDTO}
      * @throws ResourceManagementException    if error occurred while handling application release artifacts.
      * @throws ApplicationManagementException if error occurred while handling application release data.
      */
     private ApplicationReleaseDTO addApplicationReleaseArtifacts(String deviceType,
-                                                                 ApplicationReleaseDTO applicationReleaseDTO, ApplicationArtifact applicationArtifact, boolean isNewRelease)
+                                                                 ApplicationReleaseDTO applicationReleaseDTO,
+                                                                 ApplicationArtifact applicationArtifact,
+                                                                 boolean isNewRelease, Integer comparisonAppId)
             throws ResourceManagementException, ApplicationManagementException {
         int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId(true);
         ApplicationStorageManager applicationStorageManager = APIUtil.getApplicationStorageManager();
 
-        String uuid = UUID.randomUUID().toString();
-        applicationReleaseDTO.setUuid(uuid);
-        // The application executable artifacts such as apks are uploaded.
+        boolean android = DeviceTypes.ANDROID.toString().equalsIgnoreCase(deviceType);
+        // Validate the executable before saving permanent release artifacts.
         try {
             applicationReleaseDTO.setInstallerName(applicationArtifact.getInstallerName());
             if (!DeviceTypes.WINDOWS.toString().equalsIgnoreCase(deviceType)) {
-                ApplicationInstaller applicationInstaller = applicationStorageManager
-                        .getAppInstallerData(Files.newInputStream(Paths.get(applicationArtifact.getInstallerPath())), deviceType);
+                ApplicationInstaller applicationInstaller;
+                try (InputStream installer = Files.newInputStream(Paths.get(applicationArtifact.getInstallerPath()))) {
+                    applicationInstaller = applicationStorageManager.getAppInstallerData(installer, deviceType);
+                }
+                if (android) {
+                    validateUploadedAndroidPackage(applicationInstaller.getPackageName());
+                }
                 applicationReleaseDTO.setVersion(applicationInstaller.getVersion());
                 applicationReleaseDTO.setPackageName(applicationInstaller.getPackageName());
             } else {
@@ -1040,6 +1057,10 @@ public class ApplicationManagerImpl implements ApplicationManager {
             String packageName = applicationReleaseDTO.getPackageName();
             try {
                 ConnectionManagerUtil.openDBConnection();
+                if (android && comparisonAppId != null) {
+                    validateAndroidReleasePackage(comparisonAppId, tenantId, packageName);
+                }
+                applicationReleaseDTO.setUuid(UUID.randomUUID().toString());
                 if (!isNewRelease && applicationReleaseDAO
                         .isActiveReleaseExisitForPackageName(packageName, tenantId,
                                 lifecycleStateManager.getEndState())) {
@@ -1094,6 +1115,62 @@ public class ApplicationManagerImpl implements ApplicationManager {
             throw new ApplicationStorageManagementException(msg, e);
         }
         return applicationReleaseDTO;
+    }
+
+    @Override
+    public void validateStagedAndroidReleasePackage(int appId, UUID uploadId) throws ApplicationManagementException {
+        int tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId(true);
+        ApplicationDTO application = getApplication(appId);
+        String deviceType = APIUtil.getDeviceTypeData(application.getDeviceTypeId()).getName();
+        if (!ApplicationType.ENTERPRISE.name().equals(application.getType())
+                || !DeviceTypes.ANDROID.toString().equalsIgnoreCase(deviceType)) {
+            throw new BadRequestException("Package validation requires an enterprise Android application.");
+        }
+
+        String packageName;
+        try (InputStream apk = FileTransferServiceHelperUtil.openPublisherAndroidApk(uploadId, tenantId)) {
+            packageName = APIUtil.getApplicationStorageManager().getAppInstallerData(apk, deviceType).getPackageName();
+        } catch (ApplicationStorageManagementException e) {
+            throw new AndroidPackageValidationException(AndroidPackageValidationException.Reason.APK_PACKAGE_INVALID);
+        } catch (IOException | FileTransferServiceHelperUtilException e) {
+            throw new ApplicationManagementException("Unable to read the staged Android APK", e);
+        }
+        validateUploadedAndroidPackage(packageName);
+
+        try {
+            ConnectionManagerUtil.openDBConnection();
+            validateAndroidReleasePackage(appId, tenantId, packageName);
+        } catch (DBConnectionException | ApplicationManagementDAOException e) {
+            throw new ApplicationManagementException("Unable to validate the existing application package", e);
+        } finally {
+            ConnectionManagerUtil.closeDBConnection();
+        }
+    }
+
+    private void validateUploadedAndroidPackage(String packageName) throws AndroidPackageValidationException {
+        if (!hasUsableAndroidPackage(packageName)) {
+            throw new AndroidPackageValidationException(AndroidPackageValidationException.Reason.APK_PACKAGE_INVALID);
+        }
+    }
+
+    private void validateAndroidReleasePackage(int appId, int tenantId, String apkPackage)
+            throws AndroidPackageValidationException, ApplicationManagementDAOException {
+        ApplicationReleaseDTO reference = applicationReleaseDAO.getAndroidReleasePackageReference(appId, tenantId);
+        if (reference == null) {
+            return;
+        }
+        String referencePackage = reference.getPackageName();
+        if (!hasUsableAndroidPackage(referencePackage)) {
+            throw new AndroidPackageValidationException(
+                    AndroidPackageValidationException.Reason.REFERENCE_PACKAGE_UNAVAILABLE);
+        }
+        if (!referencePackage.equals(apkPackage)) {
+            throw new AndroidPackageValidationException(AndroidPackageValidationException.Reason.PACKAGE_MISMATCH);
+        }
+    }
+
+    private boolean hasUsableAndroidPackage(String packageName) {
+        return StringUtils.isNotBlank(packageName) && !"null".equals(packageName);
     }
 
     /**

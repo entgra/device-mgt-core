@@ -51,6 +51,33 @@ public class GenericApplicationReleaseDAOImpl extends AbstractDAOImpl implements
     private static final Log log = LogFactory.getLog(GenericApplicationReleaseDAOImpl.class);
 
     @Override
+    public ApplicationReleaseDTO getAndroidReleasePackageReference(int appId, int tenantId)
+            throws ApplicationManagementDAOException {
+        String sql = "SELECT R.ID, R.PACKAGE_NAME FROM AP_APP_RELEASE R "
+                + "LEFT JOIN AP_APP_LIFECYCLE_STATE L ON L.AP_APP_RELEASE_ID = R.ID "
+                + "AND L.TENANT_ID = R.TENANT_ID AND L.CURRENT_STATE = 'PUBLISHED' "
+                + "AND L.PREVIOUS_STATE <> 'PUBLISHED' "
+                + "WHERE R.AP_APP_ID = ? AND R.TENANT_ID = ? "
+                + "ORDER BY CASE WHEN L.ID IS NULL THEN 1 ELSE 0 END, L.UPDATED_AT, L.ID, R.ID DESC";
+        try (PreparedStatement statement = this.getDBConnection().prepareStatement(sql)) {
+            statement.setInt(1, appId);
+            statement.setInt(2, tenantId);
+            statement.setMaxRows(1);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    return null;
+                }
+                ApplicationReleaseDTO reference = new ApplicationReleaseDTO();
+                reference.setId(result.getInt("ID"));
+                reference.setPackageName(result.getString("PACKAGE_NAME"));
+                return reference;
+            }
+        } catch (SQLException | DBConnectionException e) {
+            throw new ApplicationManagementDAOException("Could not read the Android release package reference", e);
+        }
+    }
+
+    @Override
     public ApplicationReleaseDTO createRelease(ApplicationReleaseDTO applicationReleaseDTO, int appId, int tenantId)
             throws ApplicationManagementDAOException {
         String sql = "INSERT INTO AP_APP_RELEASE "

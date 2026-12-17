@@ -24,6 +24,15 @@ import java.io.InputStream;
 public class FileDescriptor {
     // Validated by the Publisher caller; retained for subsequent chunk authorization.
     private String applicationType;
+    private Integer publisherTenantId;
+
+    public Integer getPublisherTenantId() {
+        return publisherTenantId;
+    }
+
+    public void setPublisherTenantId(Integer publisherTenantId) {
+        this.publisherTenantId = publisherTenantId;
+    }
 
     public String getApplicationType() {
         return applicationType;

@@ -64,8 +64,20 @@ public class FileTransferServiceImpl implements FileTransferService {
 
     @Override
     public TransferLink generateUploadLink(FileMetaEntry fileMetaEntry) throws FileTransferServiceException {
+        return allocateUpload(fileMetaEntry, null);
+    }
+
+    @Override
+    public TransferLink generatePublisherUploadLink(FileMetaEntry fileMetaEntry, int tenantId)
+            throws FileTransferServiceException {
+        return allocateUpload(fileMetaEntry, tenantId);
+    }
+
+    private TransferLink allocateUpload(FileMetaEntry fileMetaEntry, Integer publisherTenantId)
+            throws FileTransferServiceException {
         try {
-            Path artifactHolder = FileTransferServiceHelperUtil.createNewArtifactHolder(fileMetaEntry);
+            Path artifactHolder = FileTransferServiceHelperUtil.createNewArtifactHolder(
+                    fileMetaEntry, publisherTenantId);
             String []pathSegments = artifactHolder.toString().split(FileSystems.getDefault().getSeparator());
             TransferLink.TransferLinkBuilder transferLinkBuilder =
                     new TransferLink.TransferLinkBuilder(pathSegments[pathSegments.length - 1]);
