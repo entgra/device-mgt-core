@@ -2649,7 +2649,9 @@ public class ApplicationManagerImpl implements ApplicationManager {
             }
             if (lifecycleStateManager
                     .isValidStateChange(applicationReleaseDTO.getCurrentState(), lifecycleChanger.getAction(), userName,
-                            tenantId)) {
+                            tenantId)
+                    && lifecycleStateManager.isLifecycleStateApplicableForType(lifecycleChanger.getAction(),
+                            applicationDTO.getType())) {
                 if (!ApplicationType.CUSTOM.toString().equalsIgnoreCase(applicationDTO.getType())) {
                     if (lifecycleStateManager.isInstallableState(lifecycleChanger.getAction()) && applicationReleaseDAO
                             .hasExistInstallableAppRelease(applicationReleaseDTO.getUuid(),
@@ -2721,7 +2723,9 @@ public class ApplicationManagerImpl implements ApplicationManager {
         try {
             if (lifecycleStateManager
                     .isValidStateChange(applicationReleaseDTO.getCurrentState(), lifecycleChanger.getAction(), userName,
-                            tenantId)) {
+                            tenantId)
+                    && lifecycleStateManager.isLifecycleStateApplicableForType(lifecycleChanger.getAction(),
+                            applicationType)) {
                 if (!ApplicationType.CUSTOM.toString().equalsIgnoreCase(applicationType)) {
                     if (lifecycleStateManager.isInstallableState(lifecycleChanger.getAction()) && applicationReleaseDAO
                             .hasExistInstallableAppRelease(applicationReleaseDTO.getUuid(),
@@ -4420,8 +4424,16 @@ public class ApplicationManagerImpl implements ApplicationManager {
                     log.error(msg);
                     throw new BadRequestException(msg);
                 }
-                String key = obj.get("key").getAsString();
-                String value = obj.get("value").getAsString();
+                JsonElement keyElement = obj.get("key");
+                JsonElement valueElement = obj.get("value");
+                if (!keyElement.isJsonPrimitive() || !keyElement.getAsJsonPrimitive().isString()
+                        || !valueElement.isJsonPrimitive() || !valueElement.getAsJsonPrimitive().isString()) {
+                    String msg = "metaData key and value must be JSON strings.";
+                    log.error(msg);
+                    throw new BadRequestException(msg);
+                }
+                String key = keyElement.getAsString();
+                String value = valueElement.getAsString();
                 if (StringUtils.isBlank(key) || StringUtils.isBlank(value)) {
                     String msg = "metaData key and value must be non-blank strings.";
                     log.error(msg);

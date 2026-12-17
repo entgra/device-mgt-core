@@ -139,4 +139,26 @@ public class LifecycleManagementTest {
         Assert.assertFalse("Invalid proceeding state of: " + CURRENT_STATE,
                 proceedingStates.contains(BOGUS_STATE.toUpperCase()));
     }
+
+    @Test
+    public void customBlockedAndDeprecatedCanRecoverToReleased() {
+        Assert.assertTrue("Blocked must list Released as a proceeding state",
+                lifecycleStateManager.getNextLifecycleStates("Blocked").contains("RELEASED"));
+        Assert.assertTrue("Deprecated must list Released as a proceeding state",
+                lifecycleStateManager.getNextLifecycleStates("Deprecated").contains("RELEASED"));
+        Assert.assertTrue("Released must be applicable for CUSTOM",
+                lifecycleStateManager.isLifecycleStateApplicableForType("Released", "CUSTOM"));
+        Assert.assertFalse("Published must not be applicable for CUSTOM",
+                lifecycleStateManager.isLifecycleStateApplicableForType("Published", "CUSTOM"));
+    }
+
+    @Test
+    public void enterpriseTransitionsStayOnPublishedNotReleased() {
+        Assert.assertTrue("Blocked must list Published as a proceeding state",
+                lifecycleStateManager.getNextLifecycleStates("Blocked").contains("PUBLISHED"));
+        Assert.assertTrue("Published must remain applicable for ENTERPRISE",
+                lifecycleStateManager.isLifecycleStateApplicableForType("Published", "ENTERPRISE"));
+        Assert.assertFalse("Released must not be applicable for ENTERPRISE",
+                lifecycleStateManager.isLifecycleStateApplicableForType("Released", "ENTERPRISE"));
+    }
 }
