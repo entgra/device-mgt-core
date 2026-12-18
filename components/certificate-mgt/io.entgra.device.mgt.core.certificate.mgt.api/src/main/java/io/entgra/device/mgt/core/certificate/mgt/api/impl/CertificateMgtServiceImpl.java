@@ -50,12 +50,12 @@ public class CertificateMgtServiceImpl implements CertificateMgtService {
         Base64 base64 = new Base64();
         CertificateGenerator certificateGenerator = new CertificateGenerator();
         try {
-            if (certificateGenerator.getSignedCertificateFromCSR(binarySecurityToken) == null) {
+            signedCert = certificateGenerator.getSignedCertificateFromCSR(binarySecurityToken);
+            if (signedCert == null) {
                 message.setErrorMessage("Error occurred while signing the CSR.");
                 return Response.status(Response.Status.INTERNAL_SERVER_ERROR).
                         entity(message).build();
             } else {
-                signedCert = certificateGenerator.getSignedCertificateFromCSR(binarySecurityToken);
                 singedCertificate = base64.encodeToString(signedCert.getEncoded());
                 return Response.status(Response.Status.OK).entity(singedCertificate).build();
             }
