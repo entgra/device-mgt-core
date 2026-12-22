@@ -71,6 +71,7 @@
             <class name="io.entgra.device.mgt.core.device.mgt.core.dao.DeviceSerialLookupTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.core.dao.DeviceSerialSearchDAOTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.core.service.BillingExclusionUsageTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.metadata.mgt.MetadataTenantSelectionTest"/>
         </classes>
     </test>
 </suite>
