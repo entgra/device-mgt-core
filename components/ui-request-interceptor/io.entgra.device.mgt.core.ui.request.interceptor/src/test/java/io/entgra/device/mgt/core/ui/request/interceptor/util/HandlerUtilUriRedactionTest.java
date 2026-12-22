@@ -111,6 +111,46 @@ public class HandlerUtilUriRedactionTest {
     }
 
     @Test
+    public void testFailedSerialSearchDoesNotLogLowercasePrefixOrUppercaseEcho() throws Exception {
+        final String prefix = "abc123-logcheck";
+        final String echo = "ABC123-LOGCHECK";
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/device-mgt/v1.0/admin/devices/billing/serials", exchange -> {
+            byte[] body = ("Failed to search for " + echo).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(500, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/api/device-mgt/v1.0/admin/devices/billing/serials?prefix=" + prefix;
+            ProxyResponse response = HandlerUtil.execute(new HttpGet(url));
+            List<String> captured = logs.lines();
+            Assert.assertFalse(captured.isEmpty(), "the failed search must write an invoker error line");
+            boolean diagnostic = false;
+            for (String line : captured) {
+                Assert.assertFalse(line.contains(prefix),
+                        "captured invoker log still holds the lowercase prefix: " + line);
+                Assert.assertFalse(line.contains(echo),
+                        "captured invoker log still holds the upper-cased echo: " + line);
+                if (line.contains("serial search failed") && line.contains("prefix=<redacted>")) {
+                    diagnostic = true;
+                }
+            }
+            Assert.assertTrue(diagnostic,
+                    "the invoker error line must name the sanitized path and the fixed diagnostic");
+            Assert.assertEquals(response.getCode(), 500);
+            Assert.assertNotNull(response.getData());
+            Assert.assertTrue(response.getData().asText().contains(echo),
+                    "the body returned to the console caller stays unchanged");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     public void testExpiredTokenStillDetectedAfterErrorTextRedaction() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/token-check", exchange -> {

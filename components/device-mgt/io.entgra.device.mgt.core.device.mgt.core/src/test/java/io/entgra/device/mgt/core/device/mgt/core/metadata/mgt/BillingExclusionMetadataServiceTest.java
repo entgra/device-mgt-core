@@ -59,7 +59,8 @@ public class BillingExclusionMetadataServiceTest extends BaseDeviceManagementTes
 
     @AfterClass
     public void cleanUp() throws Exception {
-        for (String key : new String[]{KEY, "ZK1", "ZK2", "ZK3", "ZK4", "PLAIN_KEY"}) {
+        for (String key : new String[]{KEY, "ZK1", "ZK2", "ZK3", "ZK4", "PLAIN_KEY", "BILLING_OBJECT_LIST",
+                "BILLING_AAA_OBJECTS"}) {
             try {
                 service.deleteMetadata(key);
             } catch (Exception ignored) {
@@ -178,8 +179,64 @@ public class BillingExclusionMetadataServiceTest extends BaseDeviceManagementTes
             PaginationResult broadResult = service.searchMetadata(broad);
             Assert.assertEquals(broadResult.getRecordsTotal(), 4);
             Assert.assertEquals(keys(broadResult).size(), 2);
+
+            // A property-filter search must not fail because the exclusion list is an array of strings.
+            service.createMetadata(metadata("BILLING_OBJECT_LIST", "[{\"name\":\"billing-item\"}]"));
+            PaginationRequest ordinary = new PaginationRequest(0, 10);
+            ordinary.setFilter("BILLING");
+            PaginationResult ordinaryResult = service.searchMetadata(ordinary);
+            Assert.assertTrue(keys(ordinaryResult).contains(KEY),
+                    "an ordinary search without a property filter still includes the exclusion key");
+            Assert.assertTrue(keys(ordinaryResult).contains("BILLING_OBJECT_LIST"));
+
+            PaginationRequest filtered = new PaginationRequest(0, 10);
+            filtered.setFilter("BILLING");
+            filtered.setCustomProperty(java.util.Collections.singletonMap("name", "billing"));
+            PaginationResult filteredResult = service.searchMetadata(filtered);
+            Assert.assertTrue(keys(filteredResult).contains("BILLING_OBJECT_LIST"),
+                    "the matching object-based row remains available");
+            Metadata matching = null;
+            @SuppressWarnings("unchecked")
+            List<Metadata> filteredData = (List<Metadata>) filteredResult.getData();
+            for (Metadata entry : filteredData) {
+                if ("BILLING_OBJECT_LIST".equals(entry.getMetaKey())) {
+                    matching = entry;
+                }
+            }
+            Assert.assertNotNull(matching);
+            Assert.assertTrue(matching.getMetaValue().contains("billing-item"),
+                    "the matching object remains on the result page: " + matching.getMetaValue());
+
+            // A matching object key that sorts before the exclusion key must not leak its payload.
+            service.createMetadata(metadata("BILLING_AAA_OBJECTS", "[{\"name\":\"billing-item\"}]"));
+            PaginationRequest ordered = new PaginationRequest(0, 10);
+            ordered.setFilter("BILLING");
+            ordered.setCustomProperty(java.util.Collections.singletonMap("name", "billing"));
+            PaginationResult orderedResult = service.searchMetadata(ordered);
+            Metadata exclusion = null;
+            Metadata earlierMatch = null;
+            @SuppressWarnings("unchecked")
+            List<Metadata> orderedData = (List<Metadata>) orderedResult.getData();
+            for (Metadata entry : orderedData) {
+                if (KEY.equals(entry.getMetaKey())) {
+                    exclusion = entry;
+                }
+                if ("BILLING_AAA_OBJECTS".equals(entry.getMetaKey())) {
+                    earlierMatch = entry;
+                }
+            }
+            Assert.assertTrue(keys(orderedResult).indexOf("BILLING_AAA_OBJECTS")
+                            < keys(orderedResult).indexOf(KEY),
+                    "the matching object key sorts before the exclusion key: " + keys(orderedResult));
+            Assert.assertNotNull(earlierMatch, "the earlier matching object row remains available");
+            Assert.assertTrue(earlierMatch.getMetaValue().contains("billing-item"),
+                    "the earlier matching object remains on the result page: " + earlierMatch.getMetaValue());
+            Assert.assertNotNull(exclusion, "the permitted property-filter search still returns the exclusion key");
+            Assert.assertFalse(exclusion.getMetaValue().contains("billing-item"),
+                    "the exclusion row must not inherit the previous row's payload: " + exclusion.getMetaValue());
         } finally {
-            for (String key : new String[]{KEY, "ZK1", "ZK2", "ZK3", "ZK4"}) {
+            for (String key : new String[]{KEY, "ZK1", "ZK2", "ZK3", "ZK4", "BILLING_OBJECT_LIST",
+                    "BILLING_AAA_OBJECTS"}) {
                 service.deleteMetadata(key);
             }
         }

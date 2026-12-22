@@ -174,6 +174,27 @@ public class HandlerUtil {
         return result;
     }
 
+    /**
+     * Logged diagnostic for a failed console call. A serial search never includes
+     * the downstream body, because that body can repeat the term after the
+     * resource has upper-cased it. Other calls keep {@link #textForLog}.
+     */
+    public static String errorTextForLog(String text, String uri) {
+        if (isBillingSerialSearch(uri)) {
+            return "serial search failed";
+        }
+        return textForLog(text, uri);
+    }
+
+    static boolean isBillingSerialSearch(String uri) {
+        if (uri == null) {
+            return false;
+        }
+        int queryStart = uri.indexOf('?');
+        String path = queryStart < 0 ? uri : uri.substring(0, queryStart);
+        return path.contains("/billing/serials");
+    }
+
     private static void addLogValue(List<String> values, String value) {
         if (value != null && value.length() >= 3 && !values.contains(value)) {
             values.add(value);
@@ -241,7 +262,7 @@ public class HandlerUtil {
                         log.error(
                                 "Received " + statusCode + " response for http request : " + httpRequest.getMethod()
                                         + " " + uriForLog(requestUri) + ". Error message: "
-                                        + textForLog(responseMessage, requestUri));
+                                        + errorTextForLog(responseMessage, requestUri));
                         handlerResponse.setCode(statusCode);
                         handlerResponse.setData(responseData);
                         handlerResponse.setStatus(ProxyResponse.Status.ERROR);
@@ -253,7 +274,7 @@ public class HandlerUtil {
                 String responseMessage = responseData == null ? "No response body" : responseData.textValue();
                 String requestUri = httpRequest.getRequestUri();
                 log.error("Received " + statusCode + " response for http request : " + httpRequest.getMethod()
-                        + " " + uriForLog(requestUri) + ". Error message: " + textForLog(responseMessage, requestUri));
+                        + " " + uriForLog(requestUri) + ". Error message: " + errorTextForLog(responseMessage, requestUri));
                 handlerResponse.setCode(statusCode);
                 handlerResponse.setData(responseData);
                 handlerResponse.setStatus(ProxyResponse.Status.ERROR);

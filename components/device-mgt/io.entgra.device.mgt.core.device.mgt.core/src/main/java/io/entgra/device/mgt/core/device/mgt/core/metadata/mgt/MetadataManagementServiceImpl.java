@@ -21,6 +21,7 @@ package io.entgra.device.mgt.core.device.mgt.core.metadata.mgt;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import io.entgra.device.mgt.core.device.mgt.core.DeviceManagementConstants;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -639,15 +640,15 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
         for (String jsonKey : jsonKeys) {
             String rawValue = String.valueOf(customProperty.get(jsonKey));
             Pattern regexPattern = Pattern.compile("(?i).*" + Pattern.quote(rawValue) + ".*");
-            String metaPayload = "";
             for (Metadata metaEntry : metaList) {
+                String metaPayload = "";
                 String metaValue = metaEntry.getMetaValue();
                 JsonElement rootElement = gson.fromJson(metaValue, JsonElement.class);
                 if (rootElement != null && rootElement.isJsonArray()) {
                     JsonArray jsonArray = rootElement.getAsJsonArray();
                     for (JsonElement element : jsonArray) {
-                        String value = element.getAsJsonObject().get(jsonKey).getAsString();
-                        if (regexPattern.matcher(value).matches()) {
+                        String value = usableJsonProperty(element, jsonKey);
+                        if (value != null && regexPattern.matcher(value).matches()) {
                             metaPayload = metaPayload.concat(element.toString());
                         }
                     }
@@ -658,6 +659,30 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
         }
         return filteredMetaList;
     }
+
+    /**
+     * The property value used by {@link #doAdvanceFiltering}. An array element that is not
+     * an object, or that lacks a usable primitive value of {@code jsonKey}, is a non-match.
+     */
+    private static String usableJsonProperty(JsonElement element, String jsonKey) {
+        if (element == null || !element.isJsonObject()) {
+            return null;
+        }
+        JsonObject object = element.getAsJsonObject();
+        if (!object.has(jsonKey)) {
+            return null;
+        }
+        JsonElement property = object.get(jsonKey);
+        if (property == null || property.isJsonNull() || !property.isJsonPrimitive()) {
+            return null;
+        }
+        try {
+            return property.getAsString();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /**
      * Determines whether the given metaKey requires tenant-scoped storage under a specific
      * target tenant rather than the currently active tenant. This applies to per-tenant
