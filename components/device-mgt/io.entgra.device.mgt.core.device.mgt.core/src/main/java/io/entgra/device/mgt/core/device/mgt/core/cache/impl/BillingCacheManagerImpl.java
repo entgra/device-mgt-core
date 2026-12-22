@@ -54,12 +54,12 @@ public class BillingCacheManagerImpl implements BillingCacheManager {
     }
 
     @Override
-    public void addBillingToCache(PaginationResult paginationResult, String tenantDomain, Timestamp startDate, Timestamp endDate) throws DeviceManagementException {
+    public void addBillingToCache(PaginationResult paginationResult, String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) throws DeviceManagementException {
         Cache<BillingCacheKey, PaginationResult> lCache = DeviceManagerUtil.getBillingCache();
         if (lCache != null) {
-            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate);
+            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate, exclusionDigest);
             if (lCache.containsKey(cacheKey)) {
-                this.updateBillingInCache(paginationResult, tenantDomain, startDate, endDate);
+                this.updateBillingInCache(paginationResult, tenantDomain, startDate, endDate, exclusionDigest);
             } else {
                 lCache.put(cacheKey, paginationResult);
             }
@@ -67,10 +67,10 @@ public class BillingCacheManagerImpl implements BillingCacheManager {
     }
 
     @Override
-    public void removeBillingFromCache(String tenantDomain, Timestamp startDate, Timestamp endDate) throws DeviceManagementException {
+    public void removeBillingFromCache(String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) throws DeviceManagementException {
         Cache<BillingCacheKey, PaginationResult> lCache = DeviceManagerUtil.getBillingCache();
         if (lCache != null) {
-            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate);
+            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate, exclusionDigest);
             if (lCache.containsKey(cacheKey)) {
                 lCache.remove(cacheKey);
             }
@@ -98,10 +98,10 @@ public class BillingCacheManagerImpl implements BillingCacheManager {
     }
 
     @Override
-    public void updateBillingInCache(PaginationResult paginationResult, String tenantDomain, Timestamp startDate, Timestamp endDate) throws DeviceManagementException {
+    public void updateBillingInCache(PaginationResult paginationResult, String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) throws DeviceManagementException {
         Cache<BillingCacheKey, PaginationResult> lCache = DeviceManagerUtil.getBillingCache();
         if (lCache != null) {
-            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate);
+            BillingCacheKey cacheKey = getCacheKey(tenantDomain, startDate, endDate, exclusionDigest);
             if (lCache.containsKey(cacheKey)) {
                 lCache.replace(cacheKey, paginationResult);
             }
@@ -114,10 +114,10 @@ public class BillingCacheManagerImpl implements BillingCacheManager {
 
     // TODO remove null check from here and do cache enable check in the methods calling this
     @Override
-    public PaginationResult getBillingFromCache(String tenantDomain, Timestamp startDate, Timestamp endDate) {
+    public PaginationResult getBillingFromCache(String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) {
         Cache<BillingCacheKey, PaginationResult> lCache = DeviceManagerUtil.getBillingCache();
         if (lCache != null) {
-            return lCache.get(getCacheKey(tenantDomain, startDate, endDate));
+            return lCache.get(getCacheKey(tenantDomain, startDate, endDate, exclusionDigest));
         }
         return null;
     }
@@ -125,11 +125,7 @@ public class BillingCacheManagerImpl implements BillingCacheManager {
     /**
      * This method generates the billing CacheKey and returns it.
      */
-    private BillingCacheKey getCacheKey(String tenantDomain, Timestamp startDate, Timestamp endDate) {
-        BillingCacheKey billingCacheKey = new BillingCacheKey();
-        billingCacheKey.setTenantDomain(tenantDomain);
-        billingCacheKey.setStartDate(startDate);
-        billingCacheKey.setEndDate(endDate);
-        return billingCacheKey;
+    private BillingCacheKey getCacheKey(String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) {
+        return new BillingCacheKey(tenantDomain, startDate, endDate, exclusionDigest);
     }
 }

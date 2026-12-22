@@ -129,6 +129,7 @@ public final class DeviceManagementConstants {
         public static final String META_KEY_EVALUATE_TENANTS = "EVALUATE_TENANTS";
         public static final String META_KEY_DEVICE_COST = "PER_DEVICE_COST";
         public static final String META_KEY_DEVICE_SUSPEND_ENABLED_TENANTS = "DEVICE_SUSPEND_ENABLED_TENANTS";
+        public static final String META_KEY_BILLING_EXCLUDED_DEVICES = "BILLING_EXCLUDED_DEVICES";
 
     }
 

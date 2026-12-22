@@ -128,7 +128,7 @@ public class MetadataManagementDAOFactory {
         return conn;
     }
 
-    public static void commitTransaction() {
+    public static void commitTransaction() throws TransactionManagementException {
         Connection conn = currentConnection.get();
         if (conn == null) {
             throw new IllegalTransactionStateException("No connection is associated with the current transaction. " +
@@ -138,7 +138,9 @@ public class MetadataManagementDAOFactory {
         try {
             conn.commit();
         } catch (SQLException e) {
-            log.error("Error occurred while committing the transaction", e);
+            String msg = "Error occurred while committing the transaction";
+            log.error(msg, e);
+            throw new TransactionManagementException(msg, e);
         }
     }
 

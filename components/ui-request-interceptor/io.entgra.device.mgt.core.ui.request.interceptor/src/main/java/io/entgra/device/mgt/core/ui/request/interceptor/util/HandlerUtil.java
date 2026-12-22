@@ -69,6 +69,7 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.Reader;
 import java.math.BigInteger;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.KeyStoreException;
@@ -76,6 +77,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
@@ -89,6 +92,125 @@ public class HandlerUtil {
     private static AuthData authData;
 
     private static OTPManagementService otpManagementService;
+
+    /**
+     * Request URI for logs. Every query value is replaced so that a serial
+     * search term in {@code prefix} cannot appear.
+     */
+    public static String uriForLog(String uri) {
+        if (uri == null) {
+            return "";
+        }
+        int queryStart = uri.indexOf('?');
+        if (queryStart < 0) {
+            return uri;
+        }
+        String path = uri.substring(0, queryStart);
+        String query = uri.substring(queryStart + 1);
+        if (query.isEmpty()) {
+            return path + "?";
+        }
+        String[] parts = query.split("&", -1);
+        StringBuilder redacted = new StringBuilder(path).append('?');
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) {
+                redacted.append('&');
+            }
+            String part = parts[i];
+            int eq = part.indexOf('=');
+            if (eq < 0) {
+                redacted.append(part);
+            } else {
+                redacted.append(part, 0, eq + 1).append("<redacted>");
+            }
+        }
+        return redacted.toString();
+    }
+
+    /**
+     * Error text for logs. Query values of at least 3 characters that reappear
+     * in {@code text} are replaced, so a serial search term echoed by a
+     * downstream error cannot be written to the log. Shorter values are left
+     * alone so that ordinary diagnostics such as a limit of {@code 20} stay
+     * readable. The body returned to the caller is not changed.
+     */
+    public static String textForLog(String text, String uri) {
+        if (text == null || uri == null) {
+            return text;
+        }
+        int queryStart = uri.indexOf('?');
+        if (queryStart < 0 || queryStart == uri.length() - 1) {
+            return text;
+        }
+        List<String> values = new ArrayList<>();
+        String[] parts = uri.substring(queryStart + 1).split("&", -1);
+        for (String part : parts) {
+            int eq = part.indexOf('=');
+            if (eq < 0 || eq == part.length() - 1) {
+                continue;
+            }
+            String raw = part.substring(eq + 1);
+            addLogValue(values, raw);
+            String decoded = decodeQueryValue(raw);
+            if (decoded != null && !decoded.equals(raw)) {
+                addLogValue(values, decoded);
+            }
+        }
+        if (values.isEmpty()) {
+            return text;
+        }
+        Collections.sort(values, new Comparator<String>() {
+            @Override
+            public int compare(String left, String right) {
+                return Integer.compare(right.length(), left.length());
+            }
+        });
+        String result = text;
+        for (String value : values) {
+            if (result.contains(value)) {
+                result = result.replace(value, "<redacted>");
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Logged diagnostic for a failed console call. A serial search never includes
+     * the downstream body, because that body can repeat the term after the
+     * resource has upper-cased it. Other calls keep {@link #textForLog}.
+     */
+    public static String errorTextForLog(String text, String uri) {
+        if (isBillingSerialSearch(uri)) {
+            return "serial search failed";
+        }
+        return textForLog(text, uri);
+    }
+
+    static boolean isBillingSerialSearch(String uri) {
+        if (uri == null) {
+            return false;
+        }
+        int queryStart = uri.indexOf('?');
+        String path = queryStart < 0 ? uri : uri.substring(0, queryStart);
+        return path.contains("/billing/serials");
+    }
+
+    private static void addLogValue(List<String> values, String value) {
+        if (value != null && value.length() >= 3 && !values.contains(value)) {
+            values.add(value);
+        }
+    }
+
+    private static String decodeQueryValue(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8.name());
+        } catch (IllegalArgumentException e) {
+            return raw;
+        } catch (java.io.UnsupportedEncodingException e) {
+            return raw;
+        }
+    }
+
 
     /***
      *
@@ -111,7 +233,7 @@ public class HandlerUtil {
                     return handlerResponse;
                 }
                 if (responseEntity == null) {
-                    log.error("Received null response for http request : " + httpRequest.getMethod() + " " + httpRequest.getRequestUri());
+                    log.error("Received null response for http request : " + httpRequest.getMethod() + " " + uriForLog(httpRequest.getRequestUri()));
                     int errorCode = statusCode == HttpStatus.SC_UNAUTHORIZED
                             ? HttpStatus.SC_UNAUTHORIZED
                             : HandlerConstants.INTERNAL_ERROR_CODE;
@@ -136,9 +258,11 @@ public class HandlerUtil {
                         handlerResponse.setExecutorResponse(HandlerConstants.TOKEN_IS_EXPIRED);
                     } else {
                         String responseMessage = responseData == null ? "No response body" : responseData.textValue();
+                        String requestUri = httpRequest.getRequestUri();
                         log.error(
                                 "Received " + statusCode + " response for http request : " + httpRequest.getMethod()
-                                        + " " + httpRequest.getRequestUri() + ". Error message: " + responseMessage);
+                                        + " " + uriForLog(requestUri) + ". Error message: "
+                                        + errorTextForLog(responseMessage, requestUri));
                         handlerResponse.setCode(statusCode);
                         handlerResponse.setData(responseData);
                         handlerResponse.setStatus(ProxyResponse.Status.ERROR);
@@ -148,8 +272,9 @@ public class HandlerUtil {
                     return handlerResponse;
                 }
                 String responseMessage = responseData == null ? "No response body" : responseData.textValue();
+                String requestUri = httpRequest.getRequestUri();
                 log.error("Received " + statusCode + " response for http request : " + httpRequest.getMethod()
-                        + " " + httpRequest.getRequestUri() + ". Error message: " + responseMessage);
+                        + " " + uriForLog(requestUri) + ". Error message: " + errorTextForLog(responseMessage, requestUri));
                 handlerResponse.setCode(statusCode);
                 handlerResponse.setData(responseData);
                 handlerResponse.setStatus(ProxyResponse.Status.ERROR);

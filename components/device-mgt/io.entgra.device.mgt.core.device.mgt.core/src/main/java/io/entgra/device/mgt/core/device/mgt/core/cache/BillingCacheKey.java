@@ -21,59 +21,67 @@ package io.entgra.device.mgt.core.device.mgt.core.cache;
 import java.sql.Timestamp;
 import java.util.Objects;
 
+/**
+ * Key of a cached billing result. The key is made of the tenant, the start and end of the billing range and the
+ * digest of the billing exclusion list that the result was calculated with, so that a result is only served for
+ * the same list. The key is immutable.
+ */
 public class BillingCacheKey {
 
-    private String tenantDomain;
-    private Timestamp startDate;
-    private Timestamp endDate;
-    private volatile int hashCode;
+    private final String tenantDomain;
+    private final Timestamp startDate;
+    private final Timestamp endDate;
+    private final String exclusionDigest;
+    private final int hashCode;
+
+    /**
+     * @param tenantDomain    owning tenant of the billing.
+     * @param startDate       start date of the billing period.
+     * @param endDate         end date of the billing period.
+     * @param exclusionDigest digest of the effective billing exclusion list, see
+     *                        {@link io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList#digest}.
+     */
+    public BillingCacheKey(String tenantDomain, Timestamp startDate, Timestamp endDate, String exclusionDigest) {
+        this.tenantDomain = tenantDomain;
+        this.startDate = startDate;
+        this.endDate = endDate;
+        this.exclusionDigest = exclusionDigest;
+        this.hashCode = Objects.hash(tenantDomain, startDate, endDate, exclusionDigest);
+    }
 
     public String getTenantDomain() {
         return tenantDomain;
-    }
-
-    public void setTenantDomain(String tenantDomain) {
-        this.tenantDomain = tenantDomain;
     }
 
     public Timestamp getStartDate() {
         return startDate;
     }
 
-    public void setStartDate(Timestamp startDate) {
-        this.startDate = startDate;
-    }
-
     public Timestamp getEndDate() {
         return endDate;
     }
 
-    public void setEndDate(Timestamp endDate) {
-        this.endDate = endDate;
+    public String getExclusionDigest() {
+        return exclusionDigest;
     }
 
     @Override
     public boolean equals(Object obj) {
-        if (obj == null) {
-            return false;
+        if (this == obj) {
+            return true;
         }
-        if (!BillingCacheKey.class.isAssignableFrom(obj.getClass())) {
+        if (obj == null || !BillingCacheKey.class.isAssignableFrom(obj.getClass())) {
             return false;
         }
         final BillingCacheKey other = (BillingCacheKey) obj;
-        String thisId = this.tenantDomain + "_" + this.startDate + "_" + this.endDate;
-        String otherId = other.tenantDomain + "_" + other.startDate + "_" + this.endDate;
-        if (!thisId.equals(otherId)) {
-            return false;
-        }
-        return true;
+        return Objects.equals(tenantDomain, other.tenantDomain)
+                && Objects.equals(startDate, other.startDate)
+                && Objects.equals(endDate, other.endDate)
+                && Objects.equals(exclusionDigest, other.exclusionDigest);
     }
 
     @Override
     public int hashCode() {
-        if (hashCode == 0) {
-            hashCode = Objects.hash(tenantDomain, startDate, endDate);
-        }
         return hashCode;
     }
 }

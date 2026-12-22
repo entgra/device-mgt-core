@@ -20,6 +20,8 @@ package io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl;
 
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.beans.MetadataList;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.api.MetadataService;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.BillingExclusionAccessChecker;
+import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.DefaultBillingExclusionAccessChecker;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.service.impl.util.RequestValidationUtil;
 import io.entgra.device.mgt.core.device.mgt.api.jaxrs.util.DeviceMgtAPIUtils;
 import io.entgra.device.mgt.core.device.mgt.common.PaginationRequest;
@@ -29,6 +31,7 @@ import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataKeyNotFoun
 import io.entgra.device.mgt.core.device.mgt.common.exceptions.MetadataManagementException;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.Metadata;
 import io.entgra.device.mgt.core.device.mgt.common.metadata.mgt.MetadataManagementService;
+import io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionList;
 import io.entgra.device.mgt.core.device.mgt.core.util.DeviceManagerUtil;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -64,6 +67,44 @@ public class MetadataServiceImpl implements MetadataService {
 
     private static final Log log = LogFactory.getLog(MetadataServiceImpl.class);
 
+    private static final String BILLING_EXCLUSION_REFUSED = "The billing exclusion list is available only to " +
+            "administrators of the super tenant who can view Usage.";
+
+    private final BillingExclusionAccessChecker billingExclusionAccessChecker;
+
+    public MetadataServiceImpl() {
+        this(new DefaultBillingExclusionAccessChecker());
+    }
+
+    protected MetadataServiceImpl(BillingExclusionAccessChecker billingExclusionAccessChecker) {
+        this.billingExclusionAccessChecker = billingExclusionAccessChecker;
+    }
+
+    protected MetadataManagementService getMetadataManagementService() {
+        return DeviceMgtAPIUtils.getMetadataManagementService();
+    }
+
+    protected void clearBillingCache() {
+        DeviceManagerUtil.removeBillingCache();
+    }
+
+    private Response billingExclusionRefused() {
+        log.warn("A request for the billing exclusion list was refused: the caller is not an administrator of the " +
+                "super tenant with the permission to view Usage.");
+        return Response.status(Response.Status.FORBIDDEN).entity(BILLING_EXCLUSION_REFUSED).build();
+    }
+
+    /**
+     * Leaves the billing exclusion list out of a list or search for a super-tenant caller without the permission to
+     * use it. Callers of other tenants cannot have such an entry in their own tenant, so their requests are not
+     * changed.
+     */
+    private void hideBillingExclusionIfNotPermitted(PaginationRequest request) {
+        if (billingExclusionAccessChecker.isSuperTenantCaller() && !billingExclusionAccessChecker.isPermitted()) {
+            BillingExclusionList.hideFrom(request);
+        }
+    }
+
     @GET
     @Override
     public Response getAllMetadataEntries(
@@ -72,9 +113,10 @@ public class MetadataServiceImpl implements MetadataService {
             @QueryParam("limit") int limit) {
         RequestValidationUtil.validatePaginationParameters(offset, limit);
         PaginationRequest request = new PaginationRequest(offset, limit);
+        hideBillingExclusionIfNotPermitted(request);
         MetadataList metadataList = new MetadataList();
         try {
-            MetadataManagementService metadataManagementService = DeviceMgtAPIUtils.getMetadataManagementService();
+            MetadataManagementService metadataManagementService = getMetadataManagementService();
             PaginationResult result = metadataManagementService.retrieveAllMetadata(request);
             metadataList.setCount(result.getRecordsTotal());
             metadataList.setMetadataList((List<Metadata>) result.getData());
@@ -97,7 +139,13 @@ public class MetadataServiceImpl implements MetadataService {
             if (metaKey.contains("-")) {
                 metaKey = metaKey.replace('-', '_');
             }
-            metadata = DeviceMgtAPIUtils.getMetadataManagementService().retrieveMetadata(metaKey);
+            if (BillingExclusionList.isExclusionKey(metaKey)) {
+                metaKey = BillingExclusionList.canonicalKey(metaKey);
+                if (!billingExclusionAccessChecker.isPermitted()) {
+                    return billingExclusionRefused();
+                }
+            }
+            metadata = getMetadataManagementService().retrieveMetadata(metaKey);
             return Response.status(Response.Status.OK).entity(metadata).build();
         } catch (MetadataManagementException e) {
             String msg = "Error occurred while getting the metadata entry for metaKey:" + metaKey;
@@ -109,10 +157,18 @@ public class MetadataServiceImpl implements MetadataService {
     @POST
     @Override
     public Response createMetadataEntry(Metadata metadata) {
+        // Every spelling of the exclusion key is resolved to the canonical key, and the caller is checked, before the
+        // request is validated or reaches the service.
+        if (metadata != null && BillingExclusionList.isExclusionKey(metadata.getMetaKey())) {
+            metadata.setMetaKey(BillingExclusionList.canonicalKey(metadata.getMetaKey()));
+            if (!billingExclusionAccessChecker.isPermitted()) {
+                return billingExclusionRefused();
+            }
+        }
         RequestValidationUtil.validateMetadata(metadata);
         try {
-            Metadata createdMetadata = DeviceMgtAPIUtils.getMetadataManagementService().createMetadata(metadata);
-            DeviceManagerUtil.removeBillingCache();
+            Metadata createdMetadata = getMetadataManagementService().createMetadata(metadata);
+            clearBillingCache();
             return Response.status(Response.Status.CREATED).entity(createdMetadata).build();
         } catch (MetadataKeyAlreadyExistsException e) {
             String msg = "Metadata entry metaKey:" + metadata.getMetaKey() + " is already exist.";
@@ -128,10 +184,16 @@ public class MetadataServiceImpl implements MetadataService {
     @PUT
     @Override
     public Response updateMetadataEntry(Metadata metadata) {
+        if (metadata != null && BillingExclusionList.isExclusionKey(metadata.getMetaKey())) {
+            metadata.setMetaKey(BillingExclusionList.canonicalKey(metadata.getMetaKey()));
+            if (!billingExclusionAccessChecker.isPermitted()) {
+                return billingExclusionRefused();
+            }
+        }
         RequestValidationUtil.validateMetadata(metadata);
         try {
-            Metadata updatedMetadata = DeviceMgtAPIUtils.getMetadataManagementService().updateMetadata(metadata);
-            DeviceManagerUtil.removeBillingCache();
+            Metadata updatedMetadata = getMetadataManagementService().updateMetadata(metadata);
+            clearBillingCache();
             return Response.status(Response.Status.OK).entity(updatedMetadata).build();
         } catch (MetadataManagementException e) {
             String msg = "Error occurred while updating the metadata entry for metaKey:" + metadata.getMetaKey();
@@ -149,7 +211,13 @@ public class MetadataServiceImpl implements MetadataService {
             if (metaKey.contains("-")) {
                 metaKey = metaKey.replace('-', '_');
             }
-            DeviceMgtAPIUtils.getMetadataManagementService().deleteMetadata(metaKey);
+            if (BillingExclusionList.isExclusionKey(metaKey)) {
+                metaKey = BillingExclusionList.canonicalKey(metaKey);
+                if (!billingExclusionAccessChecker.isPermitted()) {
+                    return billingExclusionRefused();
+                }
+            }
+            getMetadataManagementService().deleteMetadata(metaKey);
             return Response.status(Response.Status.OK).entity("Metadata entry is deleted successfully.").build();
         } catch (MetadataKeyNotFoundException e) {
             String msg = "Metadata entry metaKey:" + metaKey + " is not found.";
@@ -188,9 +256,10 @@ public class MetadataServiceImpl implements MetadataService {
             request.setCustomProperty(customProperty);
         }
         request.setFilter(filter);
+        hideBillingExclusionIfNotPermitted(request);
         MetadataList metadataList = new MetadataList();
         try {
-            MetadataManagementService metadataManagementService = DeviceMgtAPIUtils.getMetadataManagementService();
+            MetadataManagementService metadataManagementService = getMetadataManagementService();
             PaginationResult result = metadataManagementService.searchMetadata(request);
             metadataList.setCount(result.getRecordsTotal());
             metadataList.setMetadataList((List<Metadata>) result.getData());

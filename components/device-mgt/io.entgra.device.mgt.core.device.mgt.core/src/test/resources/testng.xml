@@ -64,6 +64,13 @@
             <class name="io.entgra.device.mgt.core.device.mgt.core.search.SearchMgtUtilTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.core.cache.DeviceCacheManagerImplTest"/>
             <class name="io.entgra.device.mgt.core.device.mgt.core.service.GroupManagementProviderServiceNegativeTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionListTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.billing.BillingExclusionFilterTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.cache.BillingCacheKeyTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.metadata.mgt.BillingExclusionMetadataServiceTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.dao.DeviceSerialLookupTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.dao.DeviceSerialSearchDAOTest"/>
+            <class name="io.entgra.device.mgt.core.device.mgt.core.service.BillingExclusionUsageTest"/>
         </classes>
     </test>
 </suite>

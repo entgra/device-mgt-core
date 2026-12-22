@@ -340,6 +340,27 @@ public interface DeviceDAO {
     List<Device> getRemovedPriorYearsDeviceList(int tenantId,  Timestamp startDate, Timestamp endDate) throws DeviceManagementDAOException;
 
     /**
+     * This method is used to read the serial number rows of a batch of devices. It is used by the billing
+     * exclusion list. A device with more than one serial row has all of them in its list.
+     *
+     * @param deviceIds device IDs, as returned by the billing candidate queries.
+     * @return the serial values by device ID. A device without a serial row has no entry.
+     * @throws DeviceManagementDAOException if the rows cannot be read.
+     */
+    Map<Integer, List<String>> getDeviceSerials(List<Integer> deviceIds) throws DeviceManagementDAOException;
+
+    /**
+     * This method is used by the serial search of the billing administration. It reads the distinct normalized
+     * serials of the devices of every type, in every tenant, that start with a term. Only DM_DEVICE_INFO is read.
+     *
+     * @param normalizedPrefix the trimmed and upper-cased term
+     * @param limit            the maximum number of distinct serials
+     * @return the normalized serials in ascending order, each once
+     * @throws DeviceManagementDAOException if the rows cannot be read.
+     */
+    List<String> searchDeviceSerials(String normalizedPrefix, int limit) throws DeviceManagementDAOException;
+
+    /**
      * This method is used to retrieve the devices of a given tenant without pagination.
      * @param tenantId tenant id.
      * @return returns a list of devices of the tenant.
