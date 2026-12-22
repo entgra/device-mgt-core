@@ -526,4 +526,74 @@ public class BillingExclusionUsageTest extends BaseDeviceManagementTest {
         usage("2026-01-01 00:00:00", "2026-06-30 23:59:59");
         Assert.assertEquals(service.calculations, calculations, "the second request is a cache hit");
     }
+
+    private void recreateBillingCache(int expirySeconds) throws Exception {
+        DeviceConfigurationManager.getInstance().getDeviceManagementConfig()
+                .getBillingCacheConfiguration().setExpiryTime(expirySeconds);
+        java.lang.reflect.Method getCacheManager = DeviceManagerUtil.class.getDeclaredMethod("getCacheManager");
+        getCacheManager.setAccessible(true);
+        Object manager = getCacheManager.invoke(null);
+        if (manager == null) {
+            throw new IllegalStateException("billing cache manager is not available");
+        }
+        try {
+            manager.getClass().getMethod("removeCache", String.class).invoke(manager, "BILLING_CACHE");
+        } catch (java.lang.reflect.InvocationTargetException ignored) {
+            // The cache may not exist yet on the first run of this helper.
+        }
+        java.lang.reflect.Field initialized = DeviceManagerUtil.class.getDeclaredField("isBillingCacheInitialized");
+        initialized.setAccessible(true);
+        initialized.setBoolean(null, false);
+        DeviceManagerUtil.initializeBillingCache();
+        service.cache = BillingCacheManagerImpl.getInstance();
+        DeviceManagerUtil.removeBillingCache();
+    }
+
+    @Test(description = "21636-T04 BDE-AC-023 UT-24: a newly reported serial that matches the list is excluded after "
+            + "the cache entry expires, while the list itself stays unchanged")
+    public void testNewlyReportedSerialIsExcludedAfterCacheExpiry() throws Exception {
+        recreateBillingCache(2);
+        try {
+            service.candidates = devices(1);
+            service.serials.remove(1);
+            service.setList("[\"ABC123\"]");
+            String from = "2026-01-01 00:00:00";
+            String to = "2027-01-10 23:59:59";
+
+            PaginationResult initial = usage(from, to);
+            Assert.assertEquals(entries(initial).size(), 3, "P1, P2 and the full-range entry");
+            Assert.assertEquals(entries(initial).get(0).getDeviceCount(), 1, "initial P1 counts the device");
+            Assert.assertEquals(entries(initial).get(1).getDeviceCount(), 1, "initial P2 counts the device");
+            Assert.assertEquals(ids(entries(initial).get(0).getDevice()), Collections.singletonList(1));
+            Assert.assertEquals(ids(entries(initial).get(1).getDevice()), Collections.singletonList(1));
+            Assert.assertTrue(ids(entries(initial).get(2).getDevice()).contains(1), "initial aggregate includes the device");
+
+            service.serials.put(1, Collections.singletonList("ABC123"));
+            int calculationsAfterInitial = service.calculations;
+            PaginationResult warm = usage(from, to);
+            Assert.assertEquals(service.calculations, calculationsAfterInitial, "warm request is a cache hit");
+            Assert.assertEquals(entries(warm).get(0).getDeviceCount(), 1, "warm: cached result may still count the device");
+            Assert.assertEquals("[\"ABC123\"]", service.storedList);
+
+            // Carbon expires entries in a cleanup task (every 30 s). Wait past the 2 s expiry, then run that
+            // expiry routine so the cold request is not served from the warm entry. Do not read the cache while
+            // waiting: an access would refresh the accessed-expiry timestamp.
+            Thread.sleep(3000);
+            Object billingCache = DeviceManagerUtil.getBillingCache();
+            java.lang.reflect.Method runCacheExpiry = billingCache.getClass().getDeclaredMethod("runCacheExpiry");
+            runCacheExpiry.setAccessible(true);
+            runCacheExpiry.invoke(billingCache);
+            PaginationResult cold = usage(from, to);
+            Assert.assertTrue(service.calculations > calculationsAfterInitial, "cold request recalculates after expiry");
+            Assert.assertEquals(cold.getTotalDeviceCount(), 0.0, "cold: the newly reported serial is excluded");
+            Assert.assertEquals(cold.getTotalCost(), 0.0);
+            for (BillingResponse entry : entries(cold)) {
+                Assert.assertEquals(entry.getDeviceCount(), 0, "period or aggregate");
+                Assert.assertTrue(entry.getDevice() == null || entry.getDevice().isEmpty(), "detail");
+            }
+            Assert.assertEquals("[\"ABC123\"]", service.storedList);
+        } finally {
+            recreateBillingCache(0);
+        }
+    }
 }
