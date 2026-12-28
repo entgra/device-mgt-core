@@ -201,10 +201,13 @@ public class MetadataManagementServiceImpl implements MetadataManagementService 
         try {
             MetadataManagementDAOFactory.openConnection();
             int tenantId;
-            if (metaKey.equals("EVALUATE_TENANTS") || BillingExclusionList.META_KEY.equals(metaKey)) {
-                // for getting per device cost and evaluate tenant list to provide the billing feature and live chat feature,
-                // and the global billing exclusion list, which is stored in the super tenant for every tenant
-                 tenantId = MultitenantConstants.SUPER_TENANT_ID;
+            if (metaKey.equals("EVALUATE_TENANTS") ||
+                    BillingExclusionList.META_KEY.equals(metaKey) ||
+                    DeviceManagementConstants.MetadataKeys.META_KEY_DEVICE_SUSPEND_ENABLED_TENANTS.equals(metaKey)) {
+                // for getting the evaluate tenant list to provide the billing feature and live chat feature,
+                // the global billing exclusion list, and the device suspend enabled tenant list,
+                // which are stored/configured in the super tenant.
+                tenantId = MultitenantConstants.SUPER_TENANT_ID;
             } else {
                 tenantId = PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId(true);
             }
