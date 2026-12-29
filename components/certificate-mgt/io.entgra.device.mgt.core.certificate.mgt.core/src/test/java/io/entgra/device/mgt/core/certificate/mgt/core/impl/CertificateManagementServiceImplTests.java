@@ -332,4 +332,67 @@ public class CertificateManagementServiceImplTests extends BaseDeviceManagementC
     }
 
 
+
+    @Test(description = "Normal CSR certificate authenticates by serial when its CN is a device name")
+    public void testNormalCSRAuthenticationSerialFallback() throws Exception {
+        DeviceConfigurationManager.getInstance().initConfig();
+        CertificateGenerator generator = new CertificateGenerator();
+        CSRGenerator csr = new CSRGenerator();
+        KeyPair keys = csr.generateKeyPair("RSA", 2048);
+        X509Certificate issued = generator.getSignedCertificateFromCSR(java.util.Base64.getEncoder().encodeToString(
+                csr.generateCSR("SHA256WithRSA", keys)));
+        X509Certificate ca = (X509Certificate) new KeyStoreReader().getCACertificate();
+        Assert.assertEquals(issued.getIssuerX500Principal(), ca.getSubjectX500Principal());
+        issued.verify(ca.getPublicKey());
+        Assert.assertEquals(issued.getPublicKey().getEncoded(), keys.getPublic().getEncoded());
+        Assert.assertNotEquals(CertificateGenerator.getCommonName(issued), issued.getSerialNumber().toString());
+        CertificateResponse response = generator.verifyPEMSignature(issued);
+        Assert.assertNotNull(response);
+        Assert.assertEquals(response.getSerialNumber(), issued.getSerialNumber().toString());
+
+        // The added fallback must not accept another certificate reusing the stored serial.
+        KeyPair other = csr.generateKeyPair("RSA", 2048);
+        X509Certificate forged = new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter().getCertificate(
+                new org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder(issued.getIssuerX500Principal(),
+                        issued.getSerialNumber(), issued.getNotBefore(), issued.getNotAfter(),
+                        issued.getSubjectX500Principal(), other.getPublic()).build(
+                        new org.bouncycastle.operator.jcajce.JcaContentSignerBuilder("SHA256withRSA")
+                                .build(other.getPrivate())));
+        Assert.assertNull(generator.verifyPEMSignature(forged));
+    }
+
+    @Test(description = "Altered certificates retain existing serial/CN, tenant and proxy authentication")
+    public void testExistingAlteredCertificateAuthentication() throws Exception {
+        DeviceConfigurationManager.getInstance().initConfig();
+        CertificateGenerator generator = new CertificateGenerator();
+        CSRGenerator csr = new CSRGenerator();
+        X509Certificate issued = generator.generateAlteredCertificateFromCSR(java.util.Base64.getEncoder().encodeToString(
+                csr.generateCSR("SHA256WithRSA", csr.generateKeyPair("RSA", 2048))));
+        Assert.assertEquals(CertificateGenerator.getCommonName(issued), issued.getSerialNumber().toString());
+        Assert.assertNotNull(generator.verifyPEMSignature(issued));
+        Assert.assertNotNull(generator.verifyCertificateDN("/O=Requested Test Certificate/CN=" +
+                issued.getSerialNumber() + "/OU=tenant_" +
+                org.wso2.carbon.context.PrivilegedCarbonContext.getThreadLocalCarbonContext().getTenantId()));
+    }
+
+    @Test(description = "Existing CN-based registration lookup takes precedence over serial fallback")
+    public void testExistingCNLookupPrecedence() throws Exception {
+        DeviceConfigurationManager.getInstance().initConfig();
+        CertificateGenerator generator = new CertificateGenerator();
+        CSRGenerator csr = new CSRGenerator();
+        X509Certificate registered = generator.generateAlteredCertificateFromCSR(java.util.Base64.getEncoder().encodeToString(
+                csr.generateCSR("SHA256WithRSA", csr.generateKeyPair("RSA", 2048))));
+        KeyPair keys = csr.generateKeyPair("RSA", 2048);
+        X509Certificate legacy = new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter().getCertificate(
+                new org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder(registered.getIssuerX500Principal(),
+                        registered.getSerialNumber().add(java.math.BigInteger.ONE), registered.getNotBefore(),
+                        registered.getNotAfter(), registered.getSubjectX500Principal(), keys.getPublic()).build(
+                        new org.bouncycastle.operator.jcajce.JcaContentSignerBuilder("SHA256withRSA")
+                                .build(keys.getPrivate())));
+        // This legacy lookup intentionally retains its old semantics; tightening it is a separate change.
+        CertificateResponse response = generator.verifyPEMSignature(legacy);
+        Assert.assertNotNull(response);
+        Assert.assertEquals(response.getSerialNumber(), registered.getSerialNumber().toString());
+    }
+
 }

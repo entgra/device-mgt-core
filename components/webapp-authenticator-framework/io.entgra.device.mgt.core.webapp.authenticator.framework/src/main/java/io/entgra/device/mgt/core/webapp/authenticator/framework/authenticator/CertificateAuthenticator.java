@@ -78,7 +78,7 @@ public class CertificateAuthenticator implements WebappAuthenticator {
                         getCertificateManagementService().verifySubjectDN(request.getHeader(
                                 Constants.HTTPHeaders.PROXY_MUTUAL_AUTH_HEADER));
                 authenticationInfo = checkCertificateResponse(certificateResponse);
-                if (log.isDebugEnabled()) {
+                if (certificateResponse != null && log.isDebugEnabled()) {
                     log.debug("Certificate Serial : " + certificateResponse.getSerialNumber()
                             + ", CN : " + certificateResponse.getCommonName()
                             + " , username" + authenticationInfo.getUsername());
@@ -91,7 +91,7 @@ public class CertificateAuthenticator implements WebappAuthenticator {
                     clientCertificate = (X509Certificate[]) request.
                             getAttribute(CLIENT_CERTIFICATE_ATTRIBUTE);
                 }
-                if (clientCertificate != null && clientCertificate[0] != null) {
+                if (clientCertificate != null && clientCertificate.length > 0 && clientCertificate[0] != null) {
                     CertificateResponse certificateResponse = AuthenticatorFrameworkDataHolder.getInstance().
                             getCertificateManagementService().verifyPEMSignature(clientCertificate[0]);
                     authenticationInfo = checkCertificateResponse(certificateResponse);

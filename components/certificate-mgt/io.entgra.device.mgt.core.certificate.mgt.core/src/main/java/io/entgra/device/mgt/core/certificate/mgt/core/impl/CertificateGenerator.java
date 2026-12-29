@@ -329,6 +329,19 @@ public class CertificateGenerator {
 
         String commonNameExtracted = getCommonName(requestCertificate);
         lookUpCertificate = keyStoreReader.getCertificateBySerial(commonNameExtracted);
+        if (lookUpCertificate == null && !requestCertificate.getSerialNumber().toString().equals(commonNameExtracted)) {
+            // Normal CSR certificates retain a device-name CN but are stored under their X.509 serial.
+            lookUpCertificate = keyStoreReader.getCertificateBySerial(requestCertificate.getSerialNumber().toString());
+            if (lookUpCertificate != null && lookUpCertificate.getCertificate() != null) {
+                try {
+                    Certificate stored = (Certificate) Serializer.deserialize(lookUpCertificate.getCertificate());
+                    return requestCertificate.equals(stored) ? lookUpCertificate : null;
+                } catch (IOException | ClassNotFoundException e) {
+                    throw new KeystoreException("Error reading certificate for serial-based authentication", e);
+                }
+            }
+            return null;
+        }
         return lookUpCertificate;
     }
 
@@ -807,7 +820,7 @@ public class CertificateGenerator {
             throw new KeystoreException("CSR cannot be recovered.", e);
         }
         return generateCertificateFromCSR(privateKeyCA, certificationRequest,
-                certCA.getIssuerX500Principal().getName());
+                X500Name.getInstance(certCA.getSubjectX500Principal().getEncoded()).toString());
     }
 
     public X509Certificate generateAlteredCertificateFromCSR(String csr)
